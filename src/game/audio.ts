@@ -173,6 +173,12 @@ class SoundManager {
     this.tone(480, 0.1, 'sine', 0.08, 0.11, 640);
   }
 
+  public playPlant(): void {
+    this.noiseBurst(0.09, 1200, 0.07, 0);
+    this.tone(392, 0.08, 'triangle', 0.11, 0.02, 523.25);
+    this.tone(587.33, 0.1, 'sine', 0.1, 0.07, 740);
+  }
+
   public playWhistle(repelled: boolean): void {
     this.tone(920, 0.11, 'sine', 0.14, 0, 1180);
     this.tone(1180, 0.12, 'triangle', 0.11, 0.06, 980);
@@ -190,6 +196,13 @@ class SoundManager {
 
   public playCritterAlert(): void {
     this.tone(490, 0.08, 'triangle', 0.08, 0, 620);
+  }
+
+  public playCritterEvolve(): void {
+    this.tone(440, 0.08, 'square', 0.07, 0);
+    this.tone(554.37, 0.08, 'square', 0.07, 0.07);
+    this.tone(659.25, 0.09, 'square', 0.07, 0.14);
+    this.tone(880, 0.18, 'triangle', 0.09, 0.21);
   }
 
   public playVictory(): void {

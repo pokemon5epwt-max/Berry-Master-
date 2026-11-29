@@ -73,7 +73,9 @@ export const GameHud: React.FC<GameHudProps> = ({
 }) => {
   const isUrgent = snapshot.timeRemaining <= 30;
   const isWellLow = snapshot.wellWater <= 3;
-  const healthyTrees = snapshot.plots.filter((p) => p.stage !== 'withered').length;
+  const healthyTrees = snapshot.plots.filter(
+    (p) => p.stage !== 'empty' && p.stage !== 'withered'
+  ).length;
   const berryTypes: BerryType[] = ['oran', 'pecha', 'sitrus'];
   const weatherMeta = WEATHER_META[snapshot.weather];
 
@@ -92,12 +94,12 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-3.5">
-      {/* Top HUD: Consistent Warm Rounded Cards */}
+      {/* Top HUD: GBA/DS Emerald-Gold Pixel Windows */}
       <div className="flex flex-wrap items-start justify-between gap-2.5">
-        {/* Left Card: Stage, Timer, Garden Health, Well Water & Weather */}
-        <div className="flex items-center gap-2.5 sm:gap-3.5 rounded-2xl border-[3px] border-[#4A2816] bg-[#FFFDF5] px-3.5 py-2 shadow-[0_4px_0_#4A2816] ring-1 ring-inset ring-[#F3D88C]/60">
+        {/* Left Window: Stage, Timer, Garden Health, Well Water & Weather */}
+        <div className="pixel-hud-card flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-2">
           <div
-            className="rounded-lg border-[2px] border-[#4A2816] px-2 py-0.5 font-display text-xs font-bold text-white whitespace-nowrap"
+            className="border-2 border-[#1B1410] px-2 py-0.5 font-pixel text-[11px] font-bold text-white whitespace-nowrap"
             style={{
               backgroundColor:
                 STAGE_CONFIG[snapshot.stage]?.accentColor ?? '#2BA668',
@@ -107,22 +109,22 @@ export const GameHud: React.FC<GameHudProps> = ({
             {STAGE_CONFIG[snapshot.stage]?.label ?? `Stage ${snapshot.stage}`}
           </div>
 
-          <span className="h-4 w-px bg-[#E2CCA5]" aria-hidden="true" />
+          <span className="h-4 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
 
           <div className="flex items-center gap-1.5">
             <Clock
-              className={`h-4.5 w-4.5 ${isUrgent ? 'text-[#D64541]' : 'text-[#7C583B]'}`}
+              className={`h-4 w-4 ${isUrgent ? 'text-[#D64541]' : 'text-[#6D4726]'}`}
             />
             <span
-              className={`font-mono-tabular text-base sm:text-lg font-extrabold leading-none ${
-                isUrgent ? 'text-[#D64541]' : 'text-[#3B2314]'
+              className={`font-mono-tabular text-sm sm:text-base font-bold leading-none ${
+                isUrgent ? 'text-[#D64541]' : 'text-[#241913]'
               }`}
             >
               {formatTimer(snapshot.timeRemaining)}
             </span>
           </div>
 
-          <span className="h-4 w-px bg-[#E2CCA5]" aria-hidden="true" />
+          <span className="h-4 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
 
           <div
             className="flex items-center gap-1 text-xs sm:text-sm font-bold text-[#2E6B3E]"
@@ -134,7 +136,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </span>
           </div>
 
-          <span className="h-4 w-px bg-[#E2CCA5]" aria-hidden="true" />
+          <span className="h-4 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
 
           <div
             className={`flex items-center gap-1 text-xs sm:text-sm font-bold ${
@@ -146,12 +148,12 @@ export const GameHud: React.FC<GameHudProps> = ({
             <span className="font-mono-tabular">
               {snapshot.wellWater}/{snapshot.maxWellWater}
             </span>
-            <span className="hidden xl:inline text-[11px] font-semibold text-[#6B5A4D]">
+            <span className="hidden xl:inline text-[11px] font-semibold text-[#5C4430]">
               Sumur
             </span>
           </div>
 
-          <span className="h-4 w-px bg-[#E2CCA5]" aria-hidden="true" />
+          <span className="h-4 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
 
           <div
             title={weatherMeta.effectHint}
@@ -165,17 +167,19 @@ export const GameHud: React.FC<GameHudProps> = ({
             ) : (
               <Sun className="h-4 w-4" />
             )}
-            <span className="hidden md:inline text-xs">{weatherMeta.label}</span>
+            <span className="hidden md:inline font-pixel text-[11px]">
+              {weatherMeta.label}
+            </span>
           </div>
         </div>
 
-        {/* Center Card: Berry Master Order Targets */}
-        <div className="flex items-center gap-3.5 sm:gap-5 rounded-2xl border-[3px] border-[#4A2816] bg-[#FFFDF5] px-4 py-1.5 shadow-[0_4px_0_#4A2816] ring-1 ring-inset ring-[#F3D88C]/60">
-          <span className="hidden lg:inline font-display text-xs font-bold tracking-wide text-[#7C583B]">
+        {/* Center Window: Berry Master Order Targets */}
+        <div className="pixel-hud-card flex items-center gap-3 sm:gap-4 px-4 py-1.5">
+          <span className="hidden lg:inline font-pixel text-[11px] font-bold tracking-wide text-[#2D5E43]">
             Pesanan Berry Master
           </span>
-          <span className="hidden lg:inline h-5 w-px bg-[#E2CCA5]" aria-hidden="true" />
-          <div className="flex items-center gap-3.5 sm:gap-5">
+          <span className="hidden lg:inline h-5 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
+          <div className="flex items-center gap-2.5 sm:gap-4">
             {berryTypes.map((type) => {
               const cur = snapshot.delivered[type];
               const tgt = snapshot.targets[type];
@@ -183,18 +187,20 @@ export const GameHud: React.FC<GameHudProps> = ({
               return (
                 <div
                   key={type}
-                  className={`flex items-center gap-1.5 rounded-xl px-2 py-0.5 transition-colors ${
-                    done ? 'bg-[#E5F7EC]' : 'bg-[#FAF3DF]/70'
+                  className={`flex items-center gap-1.5 border-2 px-2 py-0.5 ${
+                    done
+                      ? 'border-[#2D6B4F] bg-[#E5F7EC]'
+                      : 'border-[#D8C18E] bg-[#FFFDF5]'
                   }`}
                 >
-                  <BerrySvg type={type} size={22} />
+                  <BerrySvg type={type} size={20} />
                   <div className="flex flex-col leading-tight">
-                    <span className="text-[10.5px] font-bold text-[#6F5846]">
+                    <span className="text-[10px] font-bold text-[#5C4430]">
                       {BERRY_META[type].label.replace(' Berry', '')}
                     </span>
                     <span
-                      className={`flex items-center gap-1 font-mono-tabular text-xs sm:text-sm font-extrabold ${
-                        done ? 'text-[#1F7A4D]' : 'text-[#3B2314]'
+                      className={`flex items-center gap-1 font-mono-tabular text-xs sm:text-sm font-bold ${
+                        done ? 'text-[#1F7A4D]' : 'text-[#241913]'
                       }`}
                     >
                       {Math.min(cur, tgt)}/{tgt}
@@ -209,17 +215,17 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* Right Controls: Mode/Room, Pause (Solo) & Audio Mute */}
         <div className="pointer-events-auto flex items-center gap-2">
-          <div className="hidden sm:flex flex-col items-end rounded-2xl border-[3px] border-[#4A2816] bg-[#FFFDF5] px-3 py-1 shadow-[0_4px_0_#4A2816] ring-1 ring-inset ring-[#F3D88C]/60 leading-tight">
-            <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#8C6645]">
+          <div className="pixel-hud-card hidden sm:flex flex-col items-end px-3 py-1 leading-tight">
+            <span className="font-pixel text-[9px] font-bold uppercase tracking-wider text-[#2D5E43]">
               {isSolo ? 'Mode' : 'Room'}
             </span>
-            <span className="font-mono-tabular text-xs font-extrabold text-[#3B2314]">
+            <span className="font-mono-tabular text-xs font-bold text-[#241913]">
               {isSolo ? 'SOLO' : roomCode}
             </span>
           </div>
 
           {isSpectator && (
-            <div className="flex h-10 items-center gap-1.5 rounded-full border-[3px] border-[#4A2816] bg-[#E8F4FD] px-3 font-display text-xs font-bold text-[#1E3A5F] shadow-[0_4px_0_#4A2816] whitespace-nowrap">
+            <div className="pixel-btn-sm flex h-10 items-center gap-1.5 bg-[#E8F4FD] px-3 font-pixel text-xs font-bold text-[#1E3A5F] whitespace-nowrap">
               <Eye className="h-4 w-4 text-[#2563EB]" />
               <span>Penonton</span>
             </div>
@@ -230,7 +236,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               type="button"
               onClick={onLeaveSpectate}
               aria-label="Keluar dari Mode Penonton"
-              className="flex h-10 items-center gap-1.5 rounded-full border-[3px] border-[#4A2816] bg-[#FFFDF5] px-3 font-display text-xs font-bold text-[#4A2816] shadow-[0_4px_0_#4A2816] transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#FFE4E2] active:translate-y-[3px] active:shadow-[0_1px_0_#4A2816] whitespace-nowrap"
+              className="pixel-btn-sm flex h-10 items-center gap-1.5 bg-[#FFFDF5] px-3 font-pixel text-xs font-bold text-[#241913] hover:bg-[#FFE4E2] whitespace-nowrap"
             >
               <LogOut className="h-4 w-4" />
               <span className="hidden sm:inline">Keluar</span>
@@ -243,7 +249,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onTogglePause}
               aria-label="Jeda Permainan"
               title="Jeda Permainan (Esc / P)"
-              className="flex h-10 items-center gap-1.5 rounded-full border-[3px] border-[#4A2816] bg-[#FCE07E] px-3 sm:px-3.5 font-display text-xs font-bold text-[#3B2314] shadow-[0_4px_0_#4A2816] transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#FFD447] active:translate-y-[3px] active:shadow-[0_1px_0_#4A2816] focus-visible:outline-2 focus-visible:outline-[#E07A5F] whitespace-nowrap"
+              className="pixel-btn-sm flex h-10 items-center gap-1.5 bg-[#FCE07E] px-3 sm:px-3.5 font-pixel text-xs font-bold text-[#241913] hover:bg-[#FFD447] focus-visible:outline-2 focus-visible:outline-[#E07A5F] whitespace-nowrap"
             >
               <Pause className="h-4 w-4" />
               <span className="hidden sm:inline">Jeda</span>
@@ -265,7 +271,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   ? 'Sembunyikan Kontrol Sentuh HP'
                   : 'Tampilkan Kontrol Sentuh HP'
               }
-              className={`flex h-10 w-10 items-center justify-center rounded-full border-[3px] border-[#4A2816] text-[#4A2816] shadow-[0_4px_0_#4A2816] transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-[3px] active:shadow-[0_1px_0_#4A2816] focus-visible:outline-2 focus-visible:outline-[#E07A5F] ${
+              className={`pixel-btn-sm flex h-10 w-10 items-center justify-center text-[#241913] focus-visible:outline-2 focus-visible:outline-[#E07A5F] ${
                 showMobileControls
                   ? 'bg-[#FCE07E] hover:bg-[#FFD447]'
                   : 'bg-[#FFFDF5] hover:bg-[#FFF3CC]'
@@ -280,7 +286,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             onClick={onToggleMute}
             aria-label={muted ? 'Nyalakan Suara' : 'Matikan Suara'}
             title={muted ? 'Nyalakan Suara (M)' : 'Matikan Suara (M)'}
-            className="flex h-10 w-10 items-center justify-center rounded-full border-[3px] border-[#4A2816] bg-[#FFFDF5] text-[#4A2816] shadow-[0_4px_0_#4A2816] transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#FFF3CC] active:translate-y-[3px] active:shadow-[0_1px_0_#4A2816] focus-visible:outline-2 focus-visible:outline-[#E07A5F]"
+            className="pixel-btn-sm flex h-10 w-10 items-center justify-center bg-[#FFFDF5] text-[#241913] hover:bg-[#FFF3CC] focus-visible:outline-2 focus-visible:outline-[#E07A5F]"
           >
             {muted ? <VolumeX className="h-4.5 w-4.5" /> : <Volume2 className="h-4.5 w-4.5" />}
           </button>
@@ -291,7 +297,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onCloseOwlbearModal}
               aria-label="Tutup dan kembali ke meja Owlbear"
               title="Kembali ke meja Owlbear"
-              className="flex h-10 items-center gap-1 rounded-full border-[3px] border-[#4A2816] bg-[#FFFDF5] px-3 font-display text-xs font-bold text-[#4A2816] shadow-[0_4px_0_#4A2816] transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#FFE4E2] active:translate-y-[3px] active:shadow-[0_1px_0_#4A2816] whitespace-nowrap"
+              className="pixel-btn-sm flex h-10 items-center gap-1 bg-[#FFFDF5] px-3 font-pixel text-xs font-bold text-[#241913] hover:bg-[#FFE4E2] whitespace-nowrap"
             >
               <X className="h-4 w-4" />
               <span className="hidden sm:inline">Tutup</span>
@@ -300,19 +306,19 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Compact Mobile Held-Tool Pill below Top HUD when Touch Controller is active */}
+      {/* Compact Mobile Held-Tool Bar below Top HUD when Touch Controller is active */}
       {!isSpectator && showMobileControls && localPlayer && (
         <div className="mt-1.5 flex justify-center md:hidden">
-          <div className="flex items-center gap-2 rounded-full border-[2.5px] border-[#4A2816] bg-[#FFFDF5]/95 px-3 py-1 shadow-[0_3px_0_#4A2816]">
+          <div className="pixel-panel-emerald flex items-center gap-2 px-3 py-1">
             {localPlayer.heldTool && localRack ? (
               <>
                 <ToolSvg tool={localPlayer.heldTool} size={18} />
-                <span className="text-[11px] font-extrabold text-[#3B2314]">
+                <span className="font-pixel text-[10.5px] font-bold text-[#241913]">
                   {TOOL_CONFIG[localPlayer.heldTool].shortName}
                 </span>
                 {localPlayer.heldTool === 'wailmer_pail' && (
                   <span
-                    className={`font-mono-tabular text-[11px] font-extrabold ${
+                    className={`font-mono-tabular text-[11px] font-bold ${
                       localRack.pailWater === 0 ? 'text-[#D64541]' : 'text-[#1E40AF]'
                     }`}
                   >
@@ -320,13 +326,20 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </span>
                 )}
                 {localPlayer.heldTool === 'harvest_basket' && (
-                  <span className="font-mono-tabular text-[11px] font-extrabold text-[#B45309]">
+                  <span className="font-mono-tabular text-[11px] font-bold text-[#B45309]">
                     · {localRack.basketBerries.length}/{localRack.maxBasketCapacity}
+                  </span>
+                )}
+                {localPlayer.heldTool === 'garden_rake' && (
+                  <span className="text-[11px] font-extrabold text-[#2E6B3E]">
+                    {localPlayer.heldSeed
+                      ? `· Benih ${BERRY_META[localPlayer.heldSeed].label.replace(' Berry', '')}`
+                      : '· Ambil benih'}
                   </span>
                 )}
                 {localPlayer.heldTool === 'defender_whistle' && (
                   <span
-                    className={`font-mono-tabular text-[11px] font-extrabold ${
+                    className={`font-mono-tabular text-[11px] font-bold ${
                       localPlayer.whistleCooldown > 0
                         ? 'text-[#D64541]'
                         : 'text-[#C2410C]'
@@ -344,7 +357,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 )}
               </>
             ) : (
-              <span className="text-[11px] font-bold text-[#6F553D]">
+              <span className="text-[11px] font-bold text-[#5C4430]">
                 Tangan Kosong · Ambil alat di Gudang kiri
               </span>
             )}
@@ -352,16 +365,16 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Bottom Bar: Hidden on narrow mobile when Touch Controller occupies bottom corners */}
+      {/* Bottom Bar */}
       <div
         className={`${
           !isSpectator && showMobileControls ? 'hidden md:flex' : 'flex'
         } flex-wrap items-end justify-center gap-2.5`}
       >
         {isSpectator && (
-          <div className="flex items-center gap-2 rounded-2xl border-[3px] border-[#4A2816] bg-[#E8F4FD]/95 px-3.5 py-2 shadow-[0_4px_0_#4A2816]">
+          <div className="pixel-hud-card flex items-center gap-2 bg-[#E8F4FD] px-3.5 py-2">
             <Eye className="h-4 w-4 text-[#2563EB]" />
-            <span className="text-xs font-extrabold text-[#1E3A5F]">
+            <span className="font-pixel text-xs font-bold text-[#1E3A5F]">
               Mode Penonton
               {spectatorCount > 1 ? ` · ${spectatorCount} Penonton` : ''}
             </span>
@@ -369,42 +382,42 @@ export const GameHud: React.FC<GameHudProps> = ({
         )}
 
         {localPlayer && (
-          <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 sm:gap-3 rounded-2xl border-[3px] border-[#4A2816] bg-[#FFFDF5] px-3.5 py-2 shadow-[0_4px_0_#4A2816] ring-1 ring-inset ring-[#F3D88C]/80">
+          <div className="pixel-hud-card pointer-events-auto flex flex-wrap items-center gap-2.5 sm:gap-3 px-3.5 py-2">
             {/* Local Player Identity */}
             <div className="flex items-center gap-2">
               <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#4A2816] text-xs font-extrabold text-white shadow-[0_2px_0_#4A2816]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-[#1B1410] font-pixel text-xs font-bold text-white shadow-[0_2px_0_#1B1410]"
                 style={{ backgroundColor: localPlayer.capColor }}
               >
                 P{localPlayer.slotIndex + 1}
               </span>
               <div className="flex flex-col leading-tight">
-                <span className="max-w-[110px] truncate text-xs font-extrabold text-[#3B2314]">
+                <span className="max-w-[116px] truncate text-xs font-extrabold text-[#241913]">
                   {localPlayer.name} (Anda)
                 </span>
-                <span className="text-[10.5px] font-semibold text-[#7A624E]">
-                  Gerak: <span className="font-mono-tabular font-bold text-[#4A2816]">WASD</span>
+                <span className="text-[10.5px] font-semibold text-[#5C4430]">
+                  Gerak: <span className="font-mono-tabular font-bold text-[#241913]">WASD</span>
                 </span>
               </div>
             </div>
 
-            <span className="h-7 w-px bg-[#E2CCA5]" aria-hidden="true" />
+            <span className="h-7 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
 
             {/* Held Tool Informative Status */}
             {localPlayer.heldTool && localRack ? (
               <div className="flex items-center gap-2.5">
                 <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#4A2816]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[#1B1410]"
                   style={{
                     backgroundColor: `${TOOL_CONFIG[localPlayer.heldTool].accentColor}26`,
                   }}
                 >
-                  <ToolSvg tool={localPlayer.heldTool} size={23} />
+                  <ToolSvg tool={localPlayer.heldTool} size={24} />
                 </span>
 
                 <div className="flex flex-col leading-tight">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-extrabold text-[#3B2314]">
+                    <span className="font-pixel text-xs font-bold text-[#241913]">
                       {TOOL_CONFIG[localPlayer.heldTool].shortName}
                     </span>
                     {localPlayer.buffedTool === localPlayer.heldTool && (
@@ -420,7 +433,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {localPlayer.heldTool === 'wailmer_pail' && (
                     <div className="mt-0.5 flex items-center gap-2">
                       <span
-                        className={`font-mono-tabular text-[11px] font-extrabold ${
+                        className={`font-mono-tabular text-[11px] font-bold ${
                           localRack.pailWater === 0 ? 'text-[#D64541]' : 'text-[#1E40AF]'
                         }`}
                       >
@@ -430,7 +443,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                         {Array.from({ length: localRack.maxPailWater }, (_, i) => (
                           <span
                             key={i}
-                            className={`h-2 w-2.5 rounded-sm border border-[#1E3A8A]/40 ${
+                            className={`h-2.5 w-2.5 border border-[#1B1410] ${
                               i < localRack.pailWater ? 'bg-[#3B82F6]' : 'bg-[#E2E8F0]'
                             }`}
                           />
@@ -442,7 +455,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {localPlayer.heldTool === 'harvest_basket' && (
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <span
-                        className={`font-mono-tabular text-[11px] font-extrabold ${
+                        className={`font-mono-tabular text-[11px] font-bold ${
                           localRack.basketBerries.length >= localRack.maxBasketCapacity
                             ? 'text-[#B45309]'
                             : 'text-[#6F4518]'
@@ -458,7 +471,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                           ) : (
                             <span
                               key={i}
-                              className="h-3.5 w-3.5 rounded-full border border-dashed border-[#BFA582] bg-[#FAF3DF]"
+                              className="h-3.5 w-3.5 border border-dashed border-[#BFA582] bg-[#FFFDF5]"
                             />
                           );
                         })}
@@ -467,16 +480,27 @@ export const GameHud: React.FC<GameHudProps> = ({
                   )}
 
                   {localPlayer.heldTool === 'garden_rake' && (
-                    <span className="text-[11px] font-semibold text-[#2E6B3E]">
-                      Bersihkan gulma &amp; lumut
-                    </span>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      {localPlayer.heldSeed ? (
+                        <>
+                          <BerrySvg type={localPlayer.heldSeed} size={14} />
+                          <span className="text-[11px] font-extrabold text-[#2E6B3E]">
+                            Benih {BERRY_META[localPlayer.heldSeed].label.replace(' Berry', '')}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-[#5C4430]">
+                          Ambil benih di Gudang · Bersih gulma
+                        </span>
+                      )}
+                    </div>
                   )}
 
                   {localPlayer.heldTool === 'defender_whistle' && (
                     <span
                       className={`font-mono-tabular text-[11px] font-semibold ${
                         localPlayer.whistleCooldown > 0
-                          ? 'text-[#D64541] font-extrabold'
+                          ? 'text-[#D64541] font-bold'
                           : 'text-[#C2410C]'
                       }`}
                     >
@@ -489,12 +513,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-[#C7B08B] bg-[#FAF3DF] text-[#8C7057]">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-dashed border-[#B39B73] bg-[#FFF8E2] text-[#7D654E]">
                   <Hand className="h-4 w-4" />
                 </span>
                 <div className="flex flex-col leading-tight">
-                  <span className="text-xs font-bold text-[#5C4433]">Tangan Kosong</span>
-                  <span className="text-[10.5px] font-semibold text-[#8C7057]">
+                  <span className="font-pixel text-xs font-bold text-[#241913]">
+                    Tangan Kosong
+                  </span>
+                  <span className="text-[10.5px] font-semibold text-[#5C4430]">
                     Ambil alat di Gudang kiri
                   </span>
                 </div>
@@ -503,22 +529,22 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             {!showMobileControls && (
               <>
-                <span className="h-7 w-px bg-[#E2CCA5]" aria-hidden="true" />
+                <span className="h-7 w-[2px] bg-[#D8C18E]" aria-hidden="true" />
 
-                {/* Clear Interactive Action Button */}
+                {/* Interactive Pixel Action Button */}
                 <button
                   type="button"
                   onClick={onAction}
                   disabled={!onAction || snapshot.phase !== 'PLAYING'}
-                  className={`flex items-center gap-1.5 rounded-full border-[2.5px] border-[#4A2816] px-3.5 py-1.5 font-display text-xs font-bold transition-transform duration-150 whitespace-nowrap ${
+                  className={`pixel-btn-sm flex items-center gap-1.5 px-3.5 py-1.5 font-pixel text-xs font-bold whitespace-nowrap ${
                     localPrompt
-                      ? 'bg-[#F59E0B] text-white shadow-[0_3px_0_#4A2816] hover:-translate-y-0.5 hover:bg-[#E08A00] active:translate-y-[2px] active:shadow-[0_1px_0_#4A2816]'
-                      : 'bg-[#FAF3DF] text-[#5C4433] shadow-[0_3px_0_#4A2816] hover:-translate-y-0.5 hover:bg-[#F3E5C2] active:translate-y-[2px] active:shadow-[0_1px_0_#4A2816]'
+                      ? 'bg-[#F59E0B] text-white hover:bg-[#E08A00]'
+                      : 'bg-[#FFF8E2] text-[#241913] hover:bg-[#F3E5C2]'
                   }`}
                   title="Tekan SPACE atau klik untuk melakukan aksi"
                 >
                   <Zap className="h-3.5 w-3.5" />
-                  <span className="font-mono-tabular rounded bg-black/15 px-1.5 py-0.5 text-[10px] font-extrabold">
+                  <span className="font-mono-tabular border border-[#1B1410]/40 bg-black/15 px-1.5 py-0.5 text-[10px] font-bold">
                     SPACE
                   </span>
                   <span>
@@ -535,7 +561,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
-        {/* Co-op Teammate Mini Status Cards */}
+        {/* Co-op Teammate Mini Pixel Status Cards */}
         {teammates.map((p) => {
           const rack = p.heldRackId
             ? snapshot.racks.find((r) => r.rackId === p.heldRackId) ?? null
@@ -543,19 +569,19 @@ export const GameHud: React.FC<GameHudProps> = ({
           return (
             <div
               key={p.id}
-              className="flex items-center gap-2 rounded-2xl border-[2.5px] border-[#4A2816] bg-[#FFFDF5]/95 px-2.5 py-1.5 shadow-[0_3px_0_#4A2816]"
+              className="pixel-panel-emerald flex items-center gap-2 px-2.5 py-1.5"
             >
               <span
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#4A2816] text-[10px] font-extrabold text-white"
+                className="flex h-6 w-6 shrink-0 items-center justify-center border-2 border-[#1B1410] font-pixel text-[10px] font-bold text-white"
                 style={{ backgroundColor: p.capColor }}
               >
                 P{p.slotIndex + 1}
               </span>
-              <span className="max-w-[74px] truncate text-[11px] font-bold text-[#3B2314]">
+              <span className="max-w-[74px] truncate text-[11px] font-bold text-[#241913]">
                 {p.name}
               </span>
               {p.heldTool && rack ? (
-                <div className="flex items-center gap-1 border-l border-[#E2CCA5] pl-1.5">
+                <div className="flex items-center gap-1 border-l-2 border-[#D8C18E] pl-1.5">
                   <ToolSvg tool={p.heldTool} size={18} />
                   {p.buffedTool === p.heldTool && (
                     <span
@@ -570,6 +596,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                       {rack.pailWater}/{rack.maxPailWater}
                     </span>
                   )}
+                  {p.heldTool === 'garden_rake' && p.heldSeed && (
+                    <BerrySvg type={p.heldSeed} size={14} />
+                  )}
                   {p.heldTool === 'harvest_basket' && (
                     <span className="font-mono-tabular text-[11px] font-bold text-[#B45309]">
                       {rack.basketBerries.length}/{rack.maxBasketCapacity}
@@ -577,7 +606,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   )}
                 </div>
               ) : (
-                <span className="border-l border-[#E2CCA5] pl-1.5 text-[10.5px] font-semibold text-[#8C7766]">
+                <span className="border-l-2 border-[#D8C18E] pl-1.5 text-[10.5px] font-semibold text-[#7A6350]">
                   Kosong
                 </span>
               )}

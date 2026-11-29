@@ -1097,8 +1097,9 @@ export default function App() {
 
       ctx.save();
       ctx.scale(dpr, dpr);
+      ctx.imageSmoothingEnabled = false;
 
-      ctx.fillStyle = '#C6DF9F';
+      ctx.fillStyle = '#5CA641';
       ctx.fillRect(0, 0, vw, vh);
 
       const scale = Math.min(vw / WORLD_WIDTH, vh / WORLD_HEIGHT);
@@ -1142,10 +1143,10 @@ export default function App() {
     : null;
 
   return (
-    <main className="relative h-dvh w-screen overflow-hidden bg-[#C6DF9F]">
+    <main className="relative h-dvh w-screen overflow-hidden bg-[#5CA641]">
       <canvas
         ref={canvasRef}
-        className="block h-full w-full touch-none"
+        className="pixelated block h-full w-full touch-none"
         aria-label="Arena Kebun Berry Pokopia"
       />
 

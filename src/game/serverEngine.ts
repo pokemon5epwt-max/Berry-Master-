@@ -8,17 +8,17 @@ import {
   INTERACT_RANGE_CRATE,
   INTERACT_RANGE_PLOT,
   INTERACT_RANGE_RACK,
+  INTERACT_RANGE_SEED,
   INTERACT_RANGE_WELL,
   PAIL_BUFF_MAX_WATER,
   PLAYER_RADIUS,
   PLAYER_SPEED,
-  PLOT_BERRY_LAYOUT,
-  PLOT_BERRY_LAYOUT_4X4,
   PLOT_COLS_X,
   PLOT_COLS_X_4X4,
   PLOT_ROWS_Y,
   PLOT_ROWS_Y_4X4,
   RAKE_BUFF_RADIUS,
+  SEED_BAG_STATIONS,
   SKILL_CHECK_DC,
   SKILL_CHECK_MAX_MOD,
   SKILL_CHECK_MIN_MOD,
@@ -47,7 +47,6 @@ import type {
   CritterKind,
   FxEvent,
   GameOverReason,
-  GrowthStage,
   LobbyMember,
   OrderCounts,
   PlayerState,
@@ -76,6 +75,7 @@ interface InternalPlayer extends PlayerState {
 
 interface InternalCritter extends WildPokemonState {
   eatTimer: number;
+  age: number;
 }
 
 export class ServerFarmEngine {
@@ -134,6 +134,7 @@ export class ServerFarmEngine {
       walkPhase: 0,
       heldRackId: null,
       heldTool: null,
+      heldSeed: null,
       buffedTool: null,
       skillCheck: {
         rackId: null,
@@ -172,62 +173,25 @@ export class ServerFarmEngine {
     const use4x4 = members.length > 5;
     const colsX = use4x4 ? PLOT_COLS_X_4X4 : PLOT_COLS_X;
     const rowsY = use4x4 ? PLOT_ROWS_Y_4X4 : PLOT_ROWS_Y;
-    const layout = use4x4 ? PLOT_BERRY_LAYOUT_4X4 : PLOT_BERRY_LAYOUT;
-    const initialStages3x3: GrowthStage[] = [
-      'flowering',
-      'sprout',
-      'flowering',
-      'sprout',
-      'ripe',
-      'seedling',
-      'flowering',
-      'sprout',
-      'seedling',
-    ];
-    const initialStages4x4: GrowthStage[] = [
-      'flowering',
-      'sprout',
-      'ripe',
-      'seedling',
-      'sprout',
-      'flowering',
-      'sprout',
-      'flowering',
-      'seedling',
-      'ripe',
-      'flowering',
-      'sprout',
-      'flowering',
-      'seedling',
-      'sprout',
-      'seedling',
-    ];
-    const initialStages = use4x4 ? initialStages4x4 : initialStages3x3;
 
     this.plots = [];
     for (let row = 0; row < rowsY.length; row++) {
       for (let col = 0; col < colsX.length; col++) {
         const idx = row * colsX.length + col;
-        const stage = initialStages[idx];
-        const needsWaterInit = use4x4
-          ? idx === 1 || idx === 6 || idx === 10 || idx === 14
-          : idx === 1 || idx === 6;
-        const hasWeedsInit = use4x4
-          ? idx === 2 || idx === 5 || idx === 11
-          : idx === 5;
         this.plots.push({
           id: idx,
           row,
           col,
           x: colsX[col],
           y: rowsY[row],
-          berryType: layout[idx],
-          stage,
-          growthProgress: stage === 'ripe' ? 1 : 0.35 + (idx % 3) * 0.2,
-          ripeBerriesRemaining: stage === 'ripe' ? this.rollRipeBerryCount() : 0,
-          waterLevel: needsWaterInit ? 0.22 : 0.72 + (idx % 3) * 0.06,
-          needsWater: needsWaterInit,
-          hasWeeds: hasWeedsInit,
+          berryType: null,
+          stage: 'empty',
+          growthProgress: 0,
+          ripeBerriesRemaining: 0,
+          harvestsRemaining: 0,
+          waterLevel: 0.78,
+          needsWater: false,
+          hasWeeds: false,
           vitality: 100,
           boostCooldown: 0,
           shakeTimer: 0,
@@ -439,6 +403,7 @@ export class ServerFarmEngine {
         rack.occupiedByName = null;
         player.heldRackId = null;
         player.heldTool = null;
+        player.heldSeed = null;
         this.pendingFx.push({
           type: 'putdown',
           playerId: player.id,
@@ -520,6 +485,35 @@ export class ServerFarmEngine {
       return;
     }
 
+    // 3b. Warehouse Seed Bag Station (only Garden Rake holder can pick seeds)
+    const seedStation = this.findNearestSeedStation(player);
+    if (seedStation) {
+      if (player.heldTool !== 'garden_rake') {
+        this.pendingFx.push({
+          type: 'error',
+          playerId: player.id,
+          x: seedStation.x,
+          y: seedStation.y - 26,
+          text: 'Khusus Penggaruk Kebun!',
+          color: '#C85A53',
+        });
+        return;
+      }
+      const berryShort = BERRY_META[seedStation.berryType].label.replace(' Berry', '');
+      player.heldSeed = seedStation.berryType;
+      this.pendingFx.push({
+        type: 'pickup',
+        playerId: player.id,
+        x: seedStation.x,
+        y: seedStation.y - 24,
+        text: `Benih ${berryShort}!`,
+        color: BERRY_META[seedStation.berryType].color,
+        particleKind: 'sparkle',
+        count: 8,
+      });
+      return;
+    }
+
     // 4. Empty hands outside warehouse
     if (!heldRack || !player.heldTool) {
       const plot = this.findNearestPlot(player);
@@ -540,13 +534,24 @@ export class ServerFarmEngine {
     if (player.heldTool === 'wailmer_pail') {
       const plot = this.findNearestPlot(player);
       if (plot) {
+        if (plot.stage === 'empty') {
+          this.pendingFx.push({
+            type: 'error',
+            playerId: player.id,
+            x: plot.x,
+            y: plot.y - 36,
+            text: 'Plot masih kosong',
+            color: '#9E7B66',
+          });
+          return;
+        }
         if (plot.stage === 'withered') {
           this.pendingFx.push({
             type: 'error',
             playerId: player.id,
             x: plot.x,
             y: plot.y - 36,
-            text: 'Pohon layu',
+            text: 'Pohon layu (Butuh Rake)',
             color: '#9E7B66',
           });
           return;
@@ -621,38 +626,41 @@ export class ServerFarmEngine {
       return;
     }
 
-    // 5b. Garden Rake
+    // 5b. Garden Rake: clear withered trees, clear weeds, or plant seeds on empty plots
     if (player.heldTool === 'garden_rake') {
       const plot = this.findNearestPlot(player);
       if (plot) {
-        if (plot.stage === 'withered') {
-          this.pendingFx.push({
-            type: 'error',
-            playerId: player.id,
-            x: plot.x,
-            y: plot.y - 36,
-            text: 'Pohon layu',
-            color: '#9E7B66',
-          });
-          return;
-        }
         const hasRakeBuff = player.buffedTool === 'garden_rake';
-        const plotsToClear = hasRakeBuff
-          ? this.plots.filter(
-              (pl) =>
-                pl.stage !== 'withered' &&
-                pl.hasWeeds &&
-                dist(plot.x, plot.y, pl.x, pl.y) <= RAKE_BUFF_RADIUS
-            )
-          : plot.hasWeeds
-            ? [plot]
-            : [];
 
-        if (plotsToClear.length > 0) {
-          for (const targetPl of plotsToClear) {
-            targetPl.hasWeeds = false;
-            targetPl.vitality = Math.min(100, targetPl.vitality + 18);
-            targetPl.popTimer = 0.28;
+        // Priority 1: Clear withered tree back to empty soil (with Sapuan Lebar sweeping nearby withered/weedy plots)
+        if (plot.stage === 'withered') {
+          const targets = hasRakeBuff
+            ? this.plots.filter(
+                (pl) =>
+                  (pl.stage === 'withered' ||
+                    (pl.stage !== 'empty' && pl.hasWeeds)) &&
+                  dist(plot.x, plot.y, pl.x, pl.y) <= RAKE_BUFF_RADIUS
+              )
+            : [plot];
+
+          for (const targetPl of targets) {
+            if (targetPl.stage === 'withered') {
+              targetPl.stage = 'empty';
+              targetPl.berryType = null;
+              targetPl.growthProgress = 0;
+              targetPl.ripeBerriesRemaining = 0;
+              targetPl.harvestsRemaining = 0;
+              targetPl.hasWeeds = false;
+              targetPl.needsWater = false;
+              targetPl.waterLevel = 0.72;
+              targetPl.vitality = 100;
+              targetPl.boostCooldown = 0;
+              targetPl.popTimer = 0.3;
+            } else if (targetPl.hasWeeds) {
+              targetPl.hasWeeds = false;
+              targetPl.vitality = Math.min(100, targetPl.vitality + 18);
+              targetPl.popTimer = 0.28;
+            }
             this.pendingFx.push({
               type: 'rake',
               playerId: player.id,
@@ -660,8 +668,58 @@ export class ServerFarmEngine {
               y: targetPl.y,
               text:
                 targetPl.id === plot.id
-                  ? plotsToClear.length > 1
-                    ? `Sapuan Lebar (${plotsToClear.length})!`
+                  ? targets.length > 1
+                    ? `Sapuan Lebar (${targets.length})!`
+                    : 'Siap tanam ulang!'
+                  : undefined,
+              color: '#52B788',
+              particleKind: 'dust',
+              count: 12,
+            });
+          }
+          return;
+        }
+
+        // Priority 2: Clear weeds on living plots
+        const weedyPlots = hasRakeBuff
+          ? this.plots.filter(
+              (pl) =>
+                pl.stage !== 'empty' &&
+                (pl.stage === 'withered' || pl.hasWeeds) &&
+                dist(plot.x, plot.y, pl.x, pl.y) <= RAKE_BUFF_RADIUS
+            )
+          : plot.hasWeeds
+            ? [plot]
+            : [];
+
+        if (weedyPlots.length > 0) {
+          for (const targetPl of weedyPlots) {
+            if (targetPl.stage === 'withered') {
+              targetPl.stage = 'empty';
+              targetPl.berryType = null;
+              targetPl.growthProgress = 0;
+              targetPl.ripeBerriesRemaining = 0;
+              targetPl.harvestsRemaining = 0;
+              targetPl.hasWeeds = false;
+              targetPl.needsWater = false;
+              targetPl.waterLevel = 0.72;
+              targetPl.vitality = 100;
+              targetPl.boostCooldown = 0;
+              targetPl.popTimer = 0.3;
+            } else {
+              targetPl.hasWeeds = false;
+              targetPl.vitality = Math.min(100, targetPl.vitality + 18);
+              targetPl.popTimer = 0.28;
+            }
+            this.pendingFx.push({
+              type: 'rake',
+              playerId: player.id,
+              x: targetPl.x,
+              y: targetPl.y,
+              text:
+                targetPl.id === plot.id
+                  ? weedyPlots.length > 1
+                    ? `Sapuan Lebar (${weedyPlots.length})!`
                     : 'Bersih!'
                   : undefined,
               color: '#3A9A5B',
@@ -669,18 +727,59 @@ export class ServerFarmEngine {
               count: 12,
             });
           }
-        } else {
+          return;
+        }
+
+        // Priority 3: Plant seed on empty plot
+        if (plot.stage === 'empty') {
+          if (!player.heldSeed) {
+            this.pendingFx.push({
+              type: 'error',
+              playerId: player.id,
+              x: plot.x,
+              y: plot.y - 36,
+              text: 'Ambil benih di Gudang!',
+              color: '#D97706',
+            });
+            return;
+          }
+          const seedType = player.heldSeed;
+          plot.berryType = seedType;
+          plot.stage = 'seed';
+          plot.growthProgress = hasRakeBuff ? 0.18 : 0;
+          plot.ripeBerriesRemaining = 0;
+          plot.harvestsRemaining = 3;
+          plot.hasWeeds = false;
+          plot.needsWater = false;
+          plot.waterLevel = Math.max(plot.waterLevel, 0.78);
+          plot.vitality = 100;
+          plot.boostCooldown = 0;
+          plot.popTimer = 0.35;
+
+          const berryShort = BERRY_META[seedType].label.replace(' Berry', '');
           this.pendingFx.push({
-            type: 'rake',
+            type: 'plant',
             playerId: player.id,
             x: plot.x,
-            y: plot.y + 8,
-            text: 'Tanah rapi',
-            color: '#6B8F71',
-            particleKind: 'dust',
-            count: 5,
+            y: plot.y - 10,
+            text: `Tanam ${berryShort}!`,
+            color: BERRY_META[seedType].color,
+            particleKind: 'leaf',
+            count: 10,
           });
+          return;
         }
+
+        this.pendingFx.push({
+          type: 'rake',
+          playerId: player.id,
+          x: plot.x,
+          y: plot.y + 8,
+          text: 'Tanah rapi',
+          color: '#6B8F71',
+          particleKind: 'dust',
+          count: 5,
+        });
       }
       return;
     }
@@ -740,18 +839,29 @@ export class ServerFarmEngine {
 
       const plot = this.findNearestPlot(player);
       if (plot) {
+        if (plot.stage === 'empty') {
+          this.pendingFx.push({
+            type: 'error',
+            playerId: player.id,
+            x: plot.x,
+            y: plot.y - 36,
+            text: 'Plot masih kosong',
+            color: '#9E7B66',
+          });
+          return;
+        }
         if (plot.stage === 'withered') {
           this.pendingFx.push({
             type: 'error',
             playerId: player.id,
             x: plot.x,
             y: plot.y - 36,
-            text: 'Pohon layu',
+            text: 'Pohon layu (Butuh Rake)',
             color: '#9E7B66',
           });
           return;
         }
-        if (plot.stage !== 'ripe') {
+        if (plot.stage !== 'ripe' || !plot.berryType) {
           this.pendingFx.push({
             type: 'error',
             playerId: player.id,
@@ -787,26 +897,40 @@ export class ServerFarmEngine {
           return;
         }
 
+        const pickedBerryType = plot.berryType;
         const available = Math.max(1, plot.ripeBerriesRemaining || 1);
         const taken = Math.min(freeSpace, available);
         for (let i = 0; i < taken; i++) {
-          heldRack.basketBerries.push(plot.berryType);
+          heldRack.basketBerries.push(pickedBerryType);
         }
 
         const remainingOnTree = available - taken;
         plot.ripeBerriesRemaining = remainingOnTree;
         plot.popTimer = 0.35;
 
+        let witheredNow = false;
         if (remainingOnTree <= 0) {
-          plot.stage = 'flowering';
-          plot.growthProgress = 0.25;
+          plot.harvestsRemaining = Math.max(0, plot.harvestsRemaining - 1);
           plot.ripeBerriesRemaining = 0;
+          if (plot.harvestsRemaining <= 0) {
+            witheredNow = true;
+            plot.stage = 'withered';
+            plot.growthProgress = 0;
+            plot.vitality = 0;
+            plot.hasWeeds = false;
+            plot.needsWater = false;
+          } else {
+            plot.stage = 'flowering';
+            plot.growthProgress = 0;
+          }
         }
 
         const harvestText =
           remainingOnTree > 0
-            ? `+${taken} ${BERRY_META[plot.berryType].label} (Sisa ${remainingOnTree})`
-            : `+${taken} ${BERRY_META[plot.berryType].label}`;
+            ? `+${taken} ${BERRY_META[pickedBerryType].label} (Sisa ${remainingOnTree})`
+            : witheredNow
+              ? `+${taken} ${BERRY_META[pickedBerryType].label} · 3× Panen Layu!`
+              : `+${taken} ${BERRY_META[pickedBerryType].label}`;
 
         this.pendingFx.push({
           type: 'harvest',
@@ -814,10 +938,21 @@ export class ServerFarmEngine {
           x: plot.x,
           y: plot.y - 16,
           text: harvestText,
-          color: BERRY_META[plot.berryType].color,
+          color: BERRY_META[pickedBerryType].color,
           particleKind: 'sparkle',
           count: 10 + taken * 3,
         });
+
+        if (witheredNow) {
+          this.pendingFx.push({
+            type: 'wither',
+            x: plot.x,
+            y: plot.y + 8,
+            particleKind: 'dust',
+            color: '#8E7358',
+            count: 8,
+          });
+        }
       }
     }
   }
@@ -857,9 +992,32 @@ export class ServerFarmEngine {
         this.crittersRepelled += 1;
         anyRepelled = true;
         let repelText = 'Kabur!';
-        if (c.kind === 'taillow' && this.wellWater < this.maxWellWater) {
+        if (
+          (c.kind === 'taillow' || c.kind === 'swellow') &&
+          this.wellWater < this.maxWellWater
+        ) {
           this.wellWater = Math.min(this.maxWellWater, this.wellWater + 1);
           repelText = 'Kabur! +1 Air Sumur';
+        }
+        if (c.kind === 'swellow' && c.stolenBerry) {
+          const plotToRestore = this.plots[c.targetPlotId];
+          const recoveredType = c.stolenBerry;
+          c.stolenBerry = null;
+          if (
+            plotToRestore &&
+            plotToRestore.stage !== 'empty' &&
+            plotToRestore.stage !== 'withered'
+          ) {
+            plotToRestore.berryType = plotToRestore.berryType ?? recoveredType;
+            plotToRestore.stage = 'ripe';
+            plotToRestore.growthProgress = 1;
+            plotToRestore.ripeBerriesRemaining = Math.min(
+              3,
+              (plotToRestore.ripeBerriesRemaining || 0) + 1
+            );
+            plotToRestore.popTimer = 0.35;
+            repelText = 'Swellow Kabur! Berry Selamat!';
+          }
         }
         this.pendingFx.push({
           type: 'whistle',
@@ -956,8 +1114,9 @@ export class ServerFarmEngine {
     this.updateTelegraphs(dt);
     this.updateCritters(dt);
 
-    const healthyCount = this.plots.filter((p) => p.stage !== 'withered').length;
-    if (healthyCount === 0) {
+    const allWithered =
+      this.plots.length > 0 && this.plots.every((p) => p.stage === 'withered');
+    if (allWithered) {
       this.phase = 'GAME_OVER';
       this.gameOverReason = 'withered';
       this.pendingFx.push({ type: 'gameover' });
@@ -1104,6 +1263,21 @@ export class ServerFarmEngine {
     return best;
   }
 
+  private findNearestSeedStation(
+    player: InternalPlayer
+  ): (typeof SEED_BAG_STATIONS)[number] | null {
+    let best: (typeof SEED_BAG_STATIONS)[number] | null = null;
+    let bestD = INTERACT_RANGE_SEED;
+    for (const st of SEED_BAG_STATIONS) {
+      const d = dist(player.x, player.y, st.x, st.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = st;
+      }
+    }
+    return best;
+  }
+
   private findNearestPlot(player: InternalPlayer): BerryPlotState | null {
     let best: BerryPlotState | null = null;
     let bestD = this.plots.length > 9 ? 66 : INTERACT_RANGE_PLOT;
@@ -1130,27 +1304,35 @@ export class ServerFarmEngine {
   }
 
   private advancePlotGrowth(plot: BerryPlotState, deltaProgress: number): void {
-    if (plot.stage === 'ripe' || plot.stage === 'withered') return;
+    if (
+      plot.stage === 'empty' ||
+      plot.stage === 'ripe' ||
+      plot.stage === 'withered'
+    ) {
+      return;
+    }
     plot.growthProgress += deltaProgress;
     if (plot.growthProgress >= 1) {
       plot.growthProgress = 0;
       plot.popTimer = 0.35;
-      if (plot.stage === 'seedling') {
-        plot.stage = 'sprout';
-      } else if (plot.stage === 'sprout') {
+      if (plot.stage === 'seed') {
+        plot.stage = 'mature';
+      } else if (plot.stage === 'mature') {
         plot.stage = 'flowering';
       } else if (plot.stage === 'flowering') {
         plot.stage = 'ripe';
         plot.growthProgress = 1;
         plot.ripeBerriesRemaining = this.rollRipeBerryCount();
-        this.pendingFx.push({
-          type: 'harvest',
-          x: plot.x,
-          y: plot.y - 16,
-          particleKind: 'sparkle',
-          color: BERRY_META[plot.berryType].color,
-          count: 8,
-        });
+        if (plot.berryType) {
+          this.pendingFx.push({
+            type: 'harvest',
+            x: plot.x,
+            y: plot.y - 16,
+            particleKind: 'sparkle',
+            color: BERRY_META[plot.berryType].color,
+            count: 8,
+          });
+        }
       }
     }
   }
@@ -1175,7 +1357,7 @@ export class ServerFarmEngine {
       }
 
       const cleanPlots = this.plots.filter(
-        (p) => !p.hasWeeds && p.stage !== 'withered'
+        (p) => !p.hasWeeds && p.stage !== 'empty' && p.stage !== 'withered'
       );
       if (cleanPlots.length > 0) {
         let spawnCount = 1;
@@ -1215,7 +1397,7 @@ export class ServerFarmEngine {
       plot.hitFlash = Math.max(0, plot.hitFlash - dt);
       plot.popTimer = Math.max(0, plot.popTimer - dt);
 
-      if (plot.stage === 'withered') continue;
+      if (plot.stage === 'empty' || plot.stage === 'withered') continue;
 
       if (this.weather === 'rainy') {
         if (plot.waterLevel < 0.72) {
@@ -1245,6 +1427,8 @@ export class ServerFarmEngine {
       if (plot.vitality <= 0) {
         plot.vitality = 0;
         plot.stage = 'withered';
+        plot.hasWeeds = false;
+        plot.needsWater = false;
         this.pendingFx.push({
           type: 'wither',
           x: plot.x,
@@ -1259,10 +1443,10 @@ export class ServerFarmEngine {
 
       if (!plot.needsWater && !plot.hasWeeds && plot.stage !== 'ripe') {
         const dur =
-          plot.stage === 'seedling'
-            ? STAGE_DURATIONS.seedling
-            : plot.stage === 'sprout'
-              ? STAGE_DURATIONS.sprout
+          plot.stage === 'seed'
+            ? STAGE_DURATIONS.seed
+            : plot.stage === 'mature'
+              ? STAGE_DURATIONS.mature
               : STAGE_DURATIONS.flowering;
 
         this.advancePlotGrowth(plot, dt / dur);
@@ -1323,8 +1507,49 @@ export class ServerFarmEngine {
     }
   }
 
+  private getEscalationTier(): 1 | 2 | 3 {
+    const t = this.elapsedPlayTime;
+    if (this.stage === 3) {
+      return t >= 130 ? 3 : t >= 45 ? 2 : 1;
+    }
+    if (this.stage === 2) {
+      return t >= 160 ? 3 : t >= 65 ? 2 : 1;
+    }
+    return t >= 195 ? 3 : t >= 85 ? 2 : 1;
+  }
+
+  private pickTargetPlotForCritter(
+    kind: CritterKind,
+    validPlots: BerryPlotState[]
+  ): BerryPlotState {
+    let priority: BerryPlotState[] = [];
+    if (kind === 'taillow' || kind === 'swellow') {
+      priority = validPlots.filter((p) => p.stage === 'ripe');
+    } else if (kind === 'dustox') {
+      priority = validPlots.filter((p) => p.stage === 'flowering');
+    } else {
+      priority = validPlots.filter(
+        (p) => p.stage === 'ripe' || p.stage === 'flowering'
+      );
+    }
+    const fallbackPriority = validPlots.filter(
+      (p) => p.stage === 'ripe' || p.stage === 'flowering'
+    );
+    const pool =
+      priority.length > 0
+        ? priority
+        : fallbackPriority.length > 0
+          ? fallbackPriority
+          : validPlots;
+    return pool.length > 0
+      ? pool[Math.floor(Math.random() * pool.length)]
+      : this.plots[0];
+  }
+
   private spawnCritterTelegraph(): void {
-    const validPlots = this.plots.filter((p) => p.stage !== 'withered');
+    const validPlots = this.plots.filter(
+      (p) => p.stage !== 'empty' && p.stage !== 'withered'
+    );
     if (validPlots.length === 0) return;
 
     const allSides: Array<'north' | 'east' | 'south' | 'west'> = [
@@ -1359,54 +1584,94 @@ export class ServerFarmEngine {
       y = 135 + Math.random() * 485;
     }
 
+    const tier = this.getEscalationTier();
     let kind: CritterKind;
     const roll = Math.random();
     if (this.stage === 1) {
-      if (this.elapsedPlayTime < 75) {
-        kind = 'wurmple';
-      } else if (this.elapsedPlayTime < 180) {
-        kind = roll < 0.62 ? 'wurmple' : 'zigzagoon';
+      if (tier === 1) {
+        kind =
+          roll < 0.45 ? 'wurmple' : roll < 0.75 ? 'zigzagoon' : 'taillow';
+      } else if (tier === 2) {
+        kind =
+          roll < 0.25
+            ? 'wurmple'
+            : roll < 0.42
+              ? 'cascoon'
+              : roll < 0.62
+                ? 'zigzagoon'
+                : roll < 0.78
+                  ? 'linoone'
+                  : roll < 0.9
+                    ? 'taillow'
+                    : 'swellow';
       } else {
-        kind = roll < 0.4 ? 'wurmple' : 'zigzagoon';
+        kind =
+          roll < 0.16
+            ? 'cascoon'
+            : roll < 0.38
+              ? 'dustox'
+              : roll < 0.56
+                ? 'zigzagoon'
+                : roll < 0.76
+                  ? 'linoone'
+                  : roll < 0.86
+                    ? 'taillow'
+                    : 'swellow';
       }
     } else if (this.stage === 2) {
-      if (this.elapsedPlayTime < 55) {
-        kind = roll < 0.75 ? 'zigzagoon' : 'taillow';
-      } else if (this.elapsedPlayTime < 190) {
-        kind = roll < 0.55 ? 'zigzagoon' : 'taillow';
+      if (tier === 1) {
+        kind = roll < 0.68 ? 'zigzagoon' : 'taillow';
+      } else if (tier === 2) {
+        kind =
+          roll < 0.35
+            ? 'zigzagoon'
+            : roll < 0.6
+              ? 'linoone'
+              : roll < 0.85
+                ? 'taillow'
+                : 'swellow';
       } else {
-        kind = roll < 0.38 ? 'zigzagoon' : 'taillow';
+        kind =
+          roll < 0.24
+            ? 'zigzagoon'
+            : roll < 0.54
+              ? 'linoone'
+              : roll < 0.74
+                ? 'taillow'
+                : 'swellow';
       }
     } else {
-      if (this.elapsedPlayTime < 60) {
+      if (tier === 1) {
         kind = roll < 0.3 ? 'wurmple' : roll < 0.68 ? 'zigzagoon' : 'taillow';
+      } else if (tier === 2) {
+        kind =
+          roll < 0.2
+            ? 'cascoon'
+            : roll < 0.34
+              ? 'dustox'
+              : roll < 0.58
+                ? 'linoone'
+                : roll < 0.8
+                  ? 'taillow'
+                  : 'swellow';
       } else {
-        kind = roll < 0.22 ? 'wurmple' : roll < 0.56 ? 'zigzagoon' : 'taillow';
+        kind =
+          roll < 0.18
+            ? 'cascoon'
+            : roll < 0.46
+              ? 'dustox'
+              : roll < 0.74
+                ? 'linoone'
+                : 'swellow';
       }
     }
 
-    const priority =
-      kind === 'taillow'
-        ? validPlots.filter((p) => p.stage === 'ripe')
-        : validPlots.filter((p) => p.stage === 'ripe' || p.stage === 'flowering');
-    const fallbackPriority = validPlots.filter(
-      (p) => p.stage === 'ripe' || p.stage === 'flowering'
-    );
-    const pool =
-      priority.length > 0
-        ? priority
-        : fallbackPriority.length > 0
-          ? fallbackPriority
-          : validPlots;
-    const target =
-      pool.length > 0
-        ? pool[Math.floor(Math.random() * pool.length)]
-        : this.plots[0];
-
+    const target = this.pickTargetPlotForCritter(kind, validPlots);
     const meta = CRITTER_META[kind];
     this.critters.push({
       id: this.nextEntityId++,
       kind,
+      evolutionLevel: meta.evolutionLevel,
       x,
       y,
       targetPlotId: target.id,
@@ -1414,11 +1679,13 @@ export class ServerFarmEngine {
       hp: meta.maxHp,
       maxHp: meta.maxHp,
       eatTimer: 0.7,
+      age: 0,
       stunTimer: 0,
       walkPhase: 0,
       hitFlash: 0,
       squash: 0,
       facingX: target.x >= x ? 1 : -1,
+      stolenBerry: null,
     });
     this.pendingFx.push({
       type: 'weed',
@@ -1435,29 +1702,19 @@ export class ServerFarmEngine {
       const tel = this.telegraphs[i];
       tel.timer -= dt;
       if (tel.timer <= 0) {
-        const validPlots = this.plots.filter((p) => p.stage !== 'withered');
-        const priority =
-          tel.kind === 'taillow'
-            ? validPlots.filter((p) => p.stage === 'ripe')
-            : validPlots.filter((p) => p.stage === 'ripe' || p.stage === 'flowering');
-        const fallbackPriority = validPlots.filter(
-          (p) => p.stage === 'ripe' || p.stage === 'flowering'
+        const validPlots = this.plots.filter(
+          (p) => p.stage !== 'empty' && p.stage !== 'withered'
         );
-        const pool =
-          priority.length > 0
-            ? priority
-            : fallbackPriority.length > 0
-              ? fallbackPriority
-              : validPlots;
-        const target =
-          pool.length > 0
-            ? pool[Math.floor(Math.random() * pool.length)]
-            : this.plots[0];
-
+        if (validPlots.length === 0) {
+          this.telegraphs.splice(i, 1);
+          continue;
+        }
+        const target = this.pickTargetPlotForCritter(tel.kind, validPlots);
         const meta = CRITTER_META[tel.kind];
         this.critters.push({
           id: tel.id,
           kind: tel.kind,
+          evolutionLevel: meta.evolutionLevel,
           x: tel.x,
           y: tel.y,
           targetPlotId: target.id,
@@ -1465,11 +1722,13 @@ export class ServerFarmEngine {
           hp: meta.maxHp,
           maxHp: meta.maxHp,
           eatTimer: 0.7,
+          age: 0,
           stunTimer: 0,
           walkPhase: 0,
           hitFlash: 0,
           squash: 0,
           facingX: -1,
+          stolenBerry: null,
         });
         this.pendingFx.push({
           type: 'weed',
@@ -1485,9 +1744,11 @@ export class ServerFarmEngine {
   }
 
   private updateCritters(dt: number): void {
+    const tier = this.getEscalationTier();
+
     for (let i = this.critters.length - 1; i >= 0; i--) {
       const c = this.critters[i];
-      const meta = CRITTER_META[c.kind];
+      let meta = CRITTER_META[c.kind];
       c.hitFlash = Math.max(0, c.hitFlash - dt);
       c.squash = Math.max(0, c.squash - dt * 2.5);
 
@@ -1507,7 +1768,7 @@ export class ServerFarmEngine {
         const dx = exitX - c.x;
         const dy = exitY - c.y;
         const d = Math.max(1, Math.hypot(dx, dy));
-        const speed = 295;
+        const speed = c.stolenBerry ? 235 : 295;
         c.x += (dx / d) * speed * dt;
         c.y += (dy / d) * speed * dt;
         c.facingX = dx >= 0 ? 1 : -1;
@@ -1532,11 +1793,59 @@ export class ServerFarmEngine {
         continue;
       }
 
+      // Time-based in-field evolution when pests linger undisturbed
+      if (meta.evolutionNext && meta.evolveDelay) {
+        c.age += dt * (tier === 3 ? 1.55 : tier === 2 ? 1.25 : 1.0);
+        if (c.age >= meta.evolveDelay) {
+          const nextKind = meta.evolutionNext;
+          const nextMeta = CRITTER_META[nextKind];
+          c.kind = nextKind;
+          c.evolutionLevel = nextMeta.evolutionLevel;
+          c.maxHp = nextMeta.maxHp;
+          c.hp = nextMeta.maxHp;
+          c.age = 0;
+          c.hitFlash = 0.35;
+          c.squash = 0.55;
+          meta = nextMeta;
+
+          const alivePlots = this.plots.filter(
+            (p) => p.stage !== 'empty' && p.stage !== 'withered'
+          );
+          if (alivePlots.length > 0) {
+            const retarget = this.pickTargetPlotForCritter(nextKind, alivePlots);
+            c.targetPlotId = retarget.id;
+            if (dist(c.x, c.y, retarget.x + 18, retarget.y + 18) > 36) {
+              c.state = 'moving';
+            }
+          }
+
+          this.pendingFx.push({
+            type: 'evolve',
+            x: c.x,
+            y: c.y - 22,
+            text: `Evolusi! ${nextMeta.name}!`,
+            color: nextMeta.accentColor,
+            particleKind: 'sparkle',
+            count: 14,
+            shake: 3.5,
+          });
+        }
+      }
+
       let targetPlot = this.plots[c.targetPlotId];
-      if (!targetPlot || targetPlot.stage === 'withered') {
-        const alive = this.plots.filter((p) => p.stage !== 'withered');
-        if (alive.length === 0) continue;
-        targetPlot = alive[Math.floor(Math.random() * alive.length)];
+      if (
+        !targetPlot ||
+        targetPlot.stage === 'empty' ||
+        targetPlot.stage === 'withered'
+      ) {
+        const alive = this.plots.filter(
+          (p) => p.stage !== 'empty' && p.stage !== 'withered'
+        );
+        if (alive.length === 0) {
+          c.state = 'fleeing';
+          continue;
+        }
+        targetPlot = this.pickTargetPlotForCritter(c.kind, alive);
         c.targetPlotId = targetPlot.id;
         c.state = 'moving';
       }
@@ -1548,19 +1857,21 @@ export class ServerFarmEngine {
       if (c.state === 'moving') {
         if (d <= 28) {
           c.state = 'eating';
-          c.eatTimer = 0.75;
+          c.eatTimer = c.kind === 'swellow' || c.kind === 'linoone' ? 0.5 : 0.75;
         } else {
-          const speed = meta.speed;
+          const speed = meta.speed * (tier === 3 ? 1.12 : tier === 2 ? 1.05 : 1.0);
           const dx = tx - c.x;
           const dy = ty - c.y;
           const ux = dx / d;
           const uy = dy / d;
+          const zigzagAmp = c.kind === 'linoone' ? 46 : c.kind === 'zigzagoon' ? 32 : 0;
           const zigzagOffset =
-            c.kind === 'zigzagoon' && d > 44 ? Math.sin(c.walkPhase * 0.95) * 32 : 0;
+            zigzagAmp > 0 && d > 44 ? Math.sin(c.walkPhase * 0.95) * zigzagAmp : 0;
           c.x += (ux * speed - uy * zigzagOffset) * dt;
           c.y += (uy * speed + ux * zigzagOffset) * dt;
           c.facingX = dx >= 0 ? 1 : -1;
-          c.walkPhase += dt * (c.kind === 'taillow' ? 16 : c.kind === 'zigzagoon' ? 14 : 11);
+          c.walkPhase +=
+            dt * (meta.isFlying ? 16 : c.kind === 'linoone' ? 17 : c.kind === 'zigzagoon' ? 14 : 11);
         }
       } else if (c.state === 'eating') {
         if (d > 38) {
@@ -1577,23 +1888,98 @@ export class ServerFarmEngine {
           targetPlot.vitality = Math.max(0, targetPlot.vitality - meta.vitalityDamage);
 
           let ateText: string | undefined;
-          if (targetPlot.stage === 'ripe') {
-            if ((targetPlot.ripeBerriesRemaining ?? 1) > 1) {
-              targetPlot.ripeBerriesRemaining -= 1;
-              ateText =
-                c.kind === 'taillow' ? '1 Buah disambar!' : '1 Buah dimakan!';
+          let fxColor = '#D9534F';
+
+          if (c.kind === 'swellow') {
+            if (targetPlot.stage === 'ripe' && targetPlot.berryType) {
+              const stealCount = Math.min(2, Math.max(1, targetPlot.ripeBerriesRemaining || 1));
+              c.stolenBerry = targetPlot.berryType;
+              targetPlot.ripeBerriesRemaining = Math.max(
+                0,
+                (targetPlot.ripeBerriesRemaining || 1) - stealCount
+              );
+              if (targetPlot.ripeBerriesRemaining <= 0) {
+                targetPlot.stage = 'flowering';
+                targetPlot.growthProgress = 0.2;
+                targetPlot.ripeBerriesRemaining = 0;
+              }
+              ateText = `${stealCount} Berry dicuri Swellow!`;
+              fxColor = '#991B1B';
+              // Flies away with the stolen berries unless whistled down!
+              c.state = 'fleeing';
             } else {
-              targetPlot.stage = 'flowering';
-              targetPlot.growthProgress = 0.35;
-              targetPlot.ripeBerriesRemaining = 0;
-              ateText =
-                c.kind === 'taillow' ? 'Buah disambar!' : 'Buah dimakan!';
+              targetPlot.growthProgress = Math.max(0, targetPlot.growthProgress - 0.45);
+              ateText = 'Diserang Swellow!';
+              fxColor = '#991B1B';
             }
-          } else if (targetPlot.growthProgress > 0.25) {
-            targetPlot.growthProgress = Math.max(0, targetPlot.growthProgress - 0.35);
-          } else if (targetPlot.stage === 'flowering') {
-            targetPlot.stage = 'sprout';
-            targetPlot.growthProgress = 0.5;
+          } else if (c.kind === 'dustox') {
+            if (targetPlot.stage === 'flowering') {
+              targetPlot.stage = 'mature';
+              targetPlot.growthProgress = 0.15;
+              ateText = 'Penyerbukan Gagal!';
+              fxColor = '#7C3AED';
+            } else if (targetPlot.stage === 'ripe') {
+              if ((targetPlot.ripeBerriesRemaining ?? 1) > 1) {
+                targetPlot.ripeBerriesRemaining -= 1;
+              } else {
+                targetPlot.stage = 'flowering';
+                targetPlot.growthProgress = 0.25;
+                targetPlot.ripeBerriesRemaining = 0;
+              }
+              ateText = 'Racun Dustox!';
+              fxColor = '#7C3AED';
+            } else {
+              targetPlot.growthProgress = Math.max(0, targetPlot.growthProgress - 0.5);
+              ateText = 'Serbuk Racun!';
+              fxColor = '#65A30D';
+            }
+          } else if (c.kind === 'cascoon') {
+            targetPlot.waterLevel = Math.max(0.12, targetPlot.waterLevel - 0.3);
+            if (targetPlot.waterLevel <= 0.25) targetPlot.needsWater = true;
+            if (targetPlot.stage === 'flowering') {
+              targetPlot.growthProgress = Math.max(0, targetPlot.growthProgress - 0.3);
+            }
+            ateText = 'Spora Gulma Cascoon!';
+            fxColor = '#9333EA';
+          } else if (c.kind === 'linoone') {
+            targetPlot.waterLevel = Math.max(0.05, targetPlot.waterLevel - 0.55);
+            targetPlot.needsWater = true;
+            if (targetPlot.stage === 'ripe') {
+              if ((targetPlot.ripeBerriesRemaining ?? 1) > 1) {
+                targetPlot.ripeBerriesRemaining -= 1;
+              } else {
+                targetPlot.stage = 'flowering';
+                targetPlot.growthProgress = 0.25;
+                targetPlot.ripeBerriesRemaining = 0;
+              }
+              ateText = 'Berry & Air Dikuras!';
+            } else {
+              targetPlot.growthProgress = Math.max(0, targetPlot.growthProgress - 0.45);
+              ateText = 'Tanah Kering Linoone!';
+            }
+            fxColor = '#B45309';
+          } else {
+            if (targetPlot.stage === 'ripe') {
+              if ((targetPlot.ripeBerriesRemaining ?? 1) > 1) {
+                targetPlot.ripeBerriesRemaining -= 1;
+                ateText =
+                  c.kind === 'taillow' ? '1 Buah disambar!' : '1 Buah dimakan!';
+              } else {
+                targetPlot.stage = 'flowering';
+                targetPlot.growthProgress = 0.35;
+                targetPlot.ripeBerriesRemaining = 0;
+                ateText =
+                  c.kind === 'taillow' ? 'Buah disambar!' : 'Buah dimakan!';
+              }
+            } else if (targetPlot.growthProgress > 0.25) {
+              targetPlot.growthProgress = Math.max(0, targetPlot.growthProgress - 0.35);
+            } else if (targetPlot.stage === 'flowering') {
+              targetPlot.stage = 'mature';
+              targetPlot.growthProgress = 0.5;
+            } else if (targetPlot.stage === 'mature') {
+              targetPlot.stage = 'seed';
+              targetPlot.growthProgress = 0.5;
+            }
           }
 
           this.pendingFx.push({
@@ -1601,9 +1987,9 @@ export class ServerFarmEngine {
             x: targetPlot.x,
             y: targetPlot.y - 34,
             text: ateText,
-            color: '#D9534F',
-            particleKind: 'leaf',
-            count: c.kind === 'taillow' ? 10 : 7,
+            color: fxColor,
+            particleKind: c.kind === 'dustox' ? 'dust' : 'leaf',
+            count: meta.isFlying || meta.evolutionLevel > 1 ? 11 : 7,
           });
         }
       }
@@ -1637,6 +2023,7 @@ export class ServerFarmEngine {
         walkPhase: Math.round(p.walkPhase * 100) / 100,
         heldRackId: p.heldRackId,
         heldTool: p.heldTool,
+        heldSeed: p.heldSeed,
         buffedTool: p.buffedTool,
         skillCheck: { ...p.skillCheck },
         whistleAnimTimer: p.whistleAnimTimer,
@@ -1651,6 +2038,7 @@ export class ServerFarmEngine {
       critters: this.critters.map((c) => ({
         id: c.id,
         kind: c.kind,
+        evolutionLevel: c.evolutionLevel,
         x: Math.round(c.x * 10) / 10,
         y: Math.round(c.y * 10) / 10,
         targetPlotId: c.targetPlotId,
@@ -1662,6 +2050,7 @@ export class ServerFarmEngine {
         hitFlash: c.hitFlash,
         squash: c.squash,
         facingX: c.facingX,
+        stolenBerry: c.stolenBerry ?? null,
       })),
       telegraphs: this.telegraphs.map((t) => ({ ...t })),
     };

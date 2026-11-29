@@ -19,11 +19,12 @@ export const PLAYER_SPEED = 252;
 export const PLAYER_RADIUS = 19;
 
 export const INTERACT_RANGE_RACK = 62;
+export const INTERACT_RANGE_SEED = 50;
 export const INTERACT_RANGE_PLOT = 76;
 export const INTERACT_RANGE_WELL = 84;
 export const INTERACT_RANGE_CRATE = 90;
 export const WHISTLE_REPEL_RANGE = 126;
-export const WHISTLE_COOLDOWN_SECONDS = 1.0;
+export const WHISTLE_COOLDOWN_SECONDS = 2.0;
 
 export const SKILL_CHECK_DC = 14;
 export const SKILL_CHECK_MIN_MOD = -5;
@@ -34,7 +35,7 @@ export const BASKET_BUFF_MAX_CAPACITY = 5;
 export const BASKET_BUFF_SPEED_MULT = 1.14;
 export const RAKE_BUFF_RADIUS = 175;
 export const WHISTLE_BUFF_RANGE = 210;
-export const WHISTLE_BUFF_COOLDOWN_SECONDS = 0.65;
+export const WHISTLE_BUFF_COOLDOWN_SECONDS = 1.3;
 
 export const TOOL_SKILL_CHECK_META: Record<
   ToolType,
@@ -65,14 +66,14 @@ export const TOOL_SKILL_CHECK_META: Record<
     abilityCode: 'Str',
     checkTitle: 'Tenaga Olah Lahan',
     buffName: 'Sapuan Lebar',
-    buffDesc: 'Sekali ayun bersihkan seluruh gulma di sekitar.',
+    buffDesc: 'Sekali ayun bersihkan gulma & pohon layu di sekitar.',
   },
   defender_whistle: {
     skillName: 'Intimidation',
     abilityCode: 'Cha',
     checkTitle: 'Gema Wibawa',
     buffName: 'Gema Penjaga',
-    buffDesc: 'Jangkauan luas, 2 damage sekali tiup & jeda 0.65d.',
+    buffDesc: 'Jangkauan luas, 2 damage sekali tiup & jeda 1.3d.',
   },
 };
 
@@ -105,6 +106,10 @@ export const CRITTER_META: Record<
   CritterKind,
   {
     name: string;
+    evolutionLevel: 1 | 2 | 3;
+    evolutionNext?: CritterKind;
+    evolveDelay?: number;
+    isFlying: boolean;
     speed: number;
     maxHp: number;
     vitalityDamage: number;
@@ -114,27 +119,81 @@ export const CRITTER_META: Record<
 > = {
   wurmple: {
     name: 'Wurmple',
+    evolutionLevel: 1,
+    evolutionNext: 'cascoon',
+    evolveDelay: 15,
+    isFlying: false,
     speed: 52,
     maxHp: 1,
     vitalityDamage: 6,
     eatCooldown: 2.8,
     accentColor: '#E8364F',
   },
+  cascoon: {
+    name: 'Cascoon',
+    evolutionLevel: 2,
+    evolutionNext: 'dustox',
+    evolveDelay: 17,
+    isFlying: false,
+    speed: 40,
+    maxHp: 3,
+    vitalityDamage: 9,
+    eatCooldown: 2.6,
+    accentColor: '#A855F7',
+  },
+  dustox: {
+    name: 'Dustox',
+    evolutionLevel: 3,
+    isFlying: true,
+    speed: 88,
+    maxHp: 3,
+    vitalityDamage: 14,
+    eatCooldown: 2.2,
+    accentColor: '#65A30D',
+  },
   zigzagoon: {
     name: 'Zigzagoon',
+    evolutionLevel: 1,
+    evolutionNext: 'linoone',
+    evolveDelay: 17,
+    isFlying: false,
     speed: 78,
     maxHp: 2,
     vitalityDamage: 9,
     eatCooldown: 2.3,
     accentColor: '#8B5A3C',
   },
+  linoone: {
+    name: 'Linoone',
+    evolutionLevel: 2,
+    isFlying: false,
+    speed: 126,
+    maxHp: 3,
+    vitalityDamage: 13,
+    eatCooldown: 1.95,
+    accentColor: '#B45309',
+  },
   taillow: {
     name: 'Taillow',
+    evolutionLevel: 1,
+    evolutionNext: 'swellow',
+    evolveDelay: 18,
+    isFlying: true,
     speed: 102,
     maxHp: 2,
     vitalityDamage: 12,
     eatCooldown: 1.9,
     accentColor: '#2E4583',
+  },
+  swellow: {
+    name: 'Swellow',
+    evolutionLevel: 2,
+    isFlying: true,
+    speed: 140,
+    maxHp: 3,
+    vitalityDamage: 15,
+    eatCooldown: 1.75,
+    accentColor: '#991B1B',
   },
 };
 
@@ -157,9 +216,9 @@ export const STAGE_CONFIG: Record<
   1: {
     label: 'Stage 1',
     title: 'Kebun Awal',
-    pestSummary: 'Wurmple & Zigzagoon',
+    pestSummary: 'Wurmple, Zigzagoon & Taillow (+ Evolusi)',
     description: 'Gelombang awal kebun.',
-    pests: ['wurmple', 'zigzagoon'],
+    pests: ['wurmple', 'zigzagoon', 'taillow'],
     targetMultiplier: 1.0,
     spawnIntervalScale: 1.0,
     maxActiveBonus: 0,
@@ -168,7 +227,7 @@ export const STAGE_CONFIG: Record<
   2: {
     label: 'Stage 2',
     title: 'Kebun Ramai',
-    pestSummary: 'Zigzagoon & Taillow',
+    pestSummary: 'Zigzagoon & Taillow (+ Evolusi)',
     description: 'Tantangan kebun tingkat menengah.',
     pests: ['zigzagoon', 'taillow'],
     targetMultiplier: 1.75,
@@ -179,7 +238,7 @@ export const STAGE_CONFIG: Record<
   3: {
     label: 'Stage 3',
     title: 'Puncak Panen',
-    pestSummary: 'Semua Hama Datang',
+    pestSummary: 'Semua Hama & Evolusi Kuat',
     description: 'Tantangan puncak kebun.',
     pests: ['wurmple', 'zigzagoon', 'taillow'],
     targetMultiplier: 2.5,
@@ -229,13 +288,13 @@ export const TOOL_CONFIG: Record<
   garden_rake: {
     name: 'Garden Rake',
     shortName: 'Penggaruk Kebun',
-    roleHint: 'Bersihkan gulma & lumpur tanah',
+    roleHint: 'Ambil benih di Gudang, tanam, bersihkan gulma & pohon layu',
     accentColor: '#52B788',
   },
   defender_whistle: {
     name: 'Defender Whistle',
     shortName: 'Peluit Penjaga',
-    roleHint: 'Tiup untuk mengusir hama (jeda 1 detik per tiupan)',
+    roleHint: 'Tiup untuk mengusir hama (jeda 2 detik per tiupan)',
     accentColor: '#E76F51',
   },
 };
@@ -308,6 +367,16 @@ export const BERRY_MASTER_POS = {
   x: 560,
   y: 108,
 };
+
+export const SEED_BAG_STATIONS: Array<{
+  berryType: BerryType;
+  x: number;
+  y: number;
+}> = [
+  { berryType: 'oran', x: 274, y: 158 },
+  { berryType: 'pecha', x: 326, y: 158 },
+  { berryType: 'sitrus', x: 378, y: 158 },
+];
 
 export const DELIVERY_CRATE_POS = {
   x: 702,
@@ -393,9 +462,9 @@ export const BERRY_META: Record<
 };
 
 export const STAGE_DURATIONS = {
-  seedling: 4.5,
-  sprout: 5.5,
-  flowering: 6.5,
+  seed: 20,
+  mature: 20,
+  flowering: 20,
 };
 
 export const SOLID_OBSTACLES = [

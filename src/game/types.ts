@@ -23,7 +23,13 @@ export type ToolType =
 
 export type BerryType = 'oran' | 'pecha' | 'sitrus';
 
-export type GrowthStage = 'seedling' | 'sprout' | 'flowering' | 'ripe' | 'withered';
+export type GrowthStage =
+  | 'empty'
+  | 'seed'
+  | 'mature'
+  | 'flowering'
+  | 'ripe'
+  | 'withered';
 
 export type GameOverReason = 'timeout' | 'withered' | null;
 
@@ -81,7 +87,7 @@ export interface InteractPrompt {
   y: number;
   label: string;
   accentColor: string;
-  kind: 'rack' | 'plot' | 'well' | 'crate' | 'critter' | 'whistle';
+  kind: 'rack' | 'seed' | 'plot' | 'well' | 'crate' | 'critter' | 'whistle';
 }
 
 export interface SkillCheckState {
@@ -108,6 +114,7 @@ export interface PlayerState {
   walkPhase: number;
   heldRackId: string | null;
   heldTool: ToolType | null;
+  heldSeed: BerryType | null;
   buffedTool: ToolType | null;
   skillCheck: SkillCheckState;
   whistleAnimTimer: number;
@@ -121,10 +128,11 @@ export interface BerryPlotState {
   col: number;
   x: number;
   y: number;
-  berryType: BerryType;
+  berryType: BerryType | null;
   stage: GrowthStage;
   growthProgress: number;
   ripeBerriesRemaining: number;
+  harvestsRemaining: number;
   waterLevel: number;
   needsWater: boolean;
   hasWeeds: boolean;
@@ -135,7 +143,14 @@ export interface BerryPlotState {
   popTimer: number;
 }
 
-export type CritterKind = 'wurmple' | 'zigzagoon' | 'taillow';
+export type CritterKind =
+  | 'wurmple'
+  | 'cascoon'
+  | 'dustox'
+  | 'zigzagoon'
+  | 'linoone'
+  | 'taillow'
+  | 'swellow';
 
 export type CritterState = 'moving' | 'eating' | 'stunned' | 'fleeing';
 
@@ -144,6 +159,7 @@ export type WeatherType = 'sunny' | 'rainy' | 'heatwave';
 export interface WildPokemonState {
   id: number;
   kind: CritterKind;
+  evolutionLevel: 1 | 2 | 3;
   x: number;
   y: number;
   targetPlotId: number;
@@ -155,6 +171,7 @@ export interface WildPokemonState {
   hitFlash: number;
   squash: number;
   facingX: number;
+  stolenBerry?: BerryType | null;
 }
 
 export interface SpawnTelegraph {
@@ -204,6 +221,7 @@ export interface FxEvent {
   type:
     | 'pickup'
     | 'putdown'
+    | 'plant'
     | 'error'
     | 'water'
     | 'refill'
@@ -219,6 +237,7 @@ export interface FxEvent {
     | 'wither'
     | 'pump'
     | 'weather'
+    | 'evolve'
     | 'dice_success'
     | 'dice_fail';
   playerId?: string;

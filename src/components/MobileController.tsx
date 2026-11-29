@@ -147,7 +147,7 @@ export const MobileController: React.FC<MobileControllerProps> = ({
       className="pointer-events-none fixed inset-0 z-20 select-none"
       aria-label="Kontrol Sentuh Mobile"
     >
-      {/* Left Thumb: Virtual Analog Joystick */}
+      {/* Left Thumb: Retro GBA Pixel Pad */}
       <div
         ref={baseRef}
         role="application"
@@ -158,46 +158,46 @@ export const MobileController: React.FC<MobileControllerProps> = ({
         onPointerCancel={handleStickPointerEnd}
         onLostPointerCapture={resetJoystick}
         onContextMenu={(e) => e.preventDefault()}
-        className="pointer-events-auto fixed bottom-4 left-4 sm:bottom-6 sm:left-6 flex touch-none items-center justify-center rounded-full border-[3px] border-[#4A2816] bg-[#FFFDF5]/75 backdrop-blur-sm shadow-[0_5px_0_rgba(74,40,22,0.38)]"
+        className="pixel-hud-card pointer-events-auto fixed bottom-4 left-4 sm:bottom-6 sm:left-6 flex touch-none items-center justify-center bg-[#FAF3DC]/90"
         style={{
           width: JOYSTICK_BASE_SIZE,
           height: JOYSTICK_BASE_SIZE,
         }}
       >
-        {/* Subtle inner guide ring & cardinal direction markers */}
+        {/* Crosshair D-Pad Backing */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-3 rounded-full border-2 border-dashed border-[#C9A36B]/70"
+          className="pointer-events-none absolute inset-3 border-2 border-dashed border-[#BFA576]"
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-2 text-[9px] font-black text-[#7C583B]/75"
+          className="pointer-events-none absolute top-2 font-pixel text-[9px] font-bold text-[#5C4430]"
         >
           ▲
         </span>
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-2 text-[9px] font-black text-[#7C583B]/75"
+          className="pointer-events-none absolute bottom-2 font-pixel text-[9px] font-bold text-[#5C4430]"
         >
           ▼
         </span>
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-2.5 text-[9px] font-black text-[#7C583B]/75"
+          className="pointer-events-none absolute left-2.5 font-pixel text-[9px] font-bold text-[#5C4430]"
         >
           ◀
         </span>
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-2.5 text-[9px] font-black text-[#7C583B]/75"
+          className="pointer-events-none absolute right-2.5 font-pixel text-[9px] font-bold text-[#5C4430]"
         >
           ▶
         </span>
 
-        {/* Draggable Thumb Knob */}
+        {/* Draggable Pixel Knob */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none flex items-center justify-center rounded-full border-[3px] border-[#4A2816] shadow-[0_3px_0_#4A2816] transition-colors duration-100 ${
+          className={`pointer-events-none flex items-center justify-center border-[3px] border-[#1B1410] shadow-[0_3px_0_#1B1410] ${
             joystickActive ? 'bg-[#F59E0B]' : 'bg-[#FCE07E]'
           }`}
           style={{
@@ -206,17 +206,14 @@ export const MobileController: React.FC<MobileControllerProps> = ({
             transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)`,
           }}
         >
-          <span className="h-4 w-4 rounded-full bg-white/55" />
+          <span className="h-3.5 w-3.5 border border-[#1B1410]/40 bg-white/65" />
         </div>
       </div>
 
-      {/* Right Thumb: Contextual Primary Action Button */}
+      {/* Right Thumb: Retro Pixel Action Button */}
       <div className="pointer-events-none fixed bottom-4 right-4 sm:bottom-6 sm:right-6 flex flex-col items-end gap-2">
         {localPrompt && (
-          <div
-            className="max-w-[170px] truncate rounded-full border-[2.5px] border-[#4A2816] bg-[#FFFDF5]/95 px-3 py-1 font-display text-xs font-bold text-[#3B2314] shadow-[0_3px_0_#4A2816]"
-            style={{ borderColor: '#4A2816' }}
-          >
+          <div className="pixel-panel-emerald max-w-[170px] truncate px-3 py-1 font-pixel text-xs font-bold text-[#241913]">
             {localPrompt.label}
           </div>
         )}
@@ -232,16 +229,16 @@ export const MobileController: React.FC<MobileControllerProps> = ({
           }}
           onContextMenu={(e) => e.preventDefault()}
           aria-label={localPrompt ? localPrompt.label : 'Tombol Aksi'}
-          className={`pointer-events-auto flex h-[88px] w-[88px] touch-none flex-col items-center justify-center gap-0.5 rounded-full border-[3.5px] border-[#4A2816] font-display font-bold transition-transform duration-75 ${
+          className={`pointer-events-auto flex h-[88px] w-[88px] touch-none flex-col items-center justify-center gap-0.5 border-[3.5px] border-[#1B1410] font-pixel font-bold transition-transform duration-75 ${
             localPrompt
               ? 'bg-[#F59E0B] text-white'
               : isWhistleCooling
                 ? 'bg-[#FDE68A]/90 text-[#9A3412] opacity-85'
-                : 'bg-[#FFFDF5]/90 text-[#4A2816]'
+                : 'bg-[#FFFDF5] text-[#241913]'
           } ${
             actionPressed
-              ? 'translate-y-[3px] scale-95 shadow-[0_2px_0_#4A2816]'
-              : 'shadow-[inset_0_3px_0_rgba(255,255,255,0.4),0_6px_0_#4A2816]'
+              ? 'translate-y-[3px] shadow-[0_2px_0_#1B1410]'
+              : 'shadow-[inset_2px_2px_0_rgba(255,255,255,0.45),0_6px_0_#1B1410]'
           }`}
         >
           {heldTool && !localPrompt ? (
@@ -249,13 +246,13 @@ export const MobileController: React.FC<MobileControllerProps> = ({
           ) : (
             <Zap className="h-7 w-7" />
           )}
-          <span className="max-w-[74px] truncate text-xs font-extrabold leading-none">
+          <span className="max-w-[74px] truncate text-xs font-bold leading-none">
             {shortActionLabel}
           </span>
         </button>
 
         {heldTool && (
-          <span className="rounded-lg border border-[#4A2816]/40 bg-[#FFFDF5]/85 px-2 py-0.5 text-[10px] font-bold text-[#4A2816] md:hidden">
+          <span className="border-2 border-[#1B1410] bg-[#FFFDF5] px-2 py-0.5 font-pixel text-[10px] font-bold text-[#241913] md:hidden">
             {TOOL_CONFIG[heldTool].shortName}
           </span>
         )}

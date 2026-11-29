@@ -6,10 +6,12 @@ import {
   INTERACT_RANGE_CRATE,
   INTERACT_RANGE_PLOT,
   INTERACT_RANGE_RACK,
+  INTERACT_RANGE_SEED,
   INTERACT_RANGE_WELL,
   PLOT_BERRY_LAYOUT,
   PLOT_COLS_X,
   PLOT_ROWS_Y,
+  SEED_BAG_STATIONS,
   TOOL_CONFIG,
   WATER_WELL_POS,
   WELL_INITIAL_WATER,
@@ -119,10 +121,10 @@ export class ClientWorldView {
       'ripe',
       'flowering',
       'ripe',
-      'sprout',
+      'mature',
       'flowering',
       'ripe',
-      'sprout',
+      'mature',
     ];
 
     const plots: BerryPlotState[] = [];
@@ -140,6 +142,7 @@ export class ClientWorldView {
           stage,
           growthProgress: 0.7,
           ripeBerriesRemaining: stage === 'ripe' ? ((idx % 3) + 1) : 0,
+          harvestsRemaining: 3,
           waterLevel: 0.85,
           needsWater: false,
           hasWeeds: false,
@@ -212,6 +215,7 @@ export class ClientWorldView {
         existing.walkPhase = p.walkPhase;
         existing.heldRackId = p.heldRackId;
         existing.heldTool = p.heldTool;
+        existing.heldSeed = p.heldSeed;
         existing.buffedTool = p.buffedTool;
         existing.skillCheck = { ...p.skillCheck };
         existing.whistleAnimTimer = p.whistleAnimTimer;
@@ -235,13 +239,18 @@ export class ClientWorldView {
       if (!existing) {
         this.renderCritters.set(c.id, { ...c });
       } else {
+        existing.kind = c.kind;
+        existing.evolutionLevel = c.evolutionLevel;
+        existing.targetPlotId = c.targetPlotId;
         existing.state = c.state;
         existing.hp = c.hp;
+        existing.maxHp = c.maxHp;
         existing.stunTimer = c.stunTimer;
         existing.walkPhase = c.walkPhase;
         existing.hitFlash = c.hitFlash;
         existing.squash = c.squash;
         existing.facingX = c.facingX;
+        existing.stolenBerry = c.stolenBerry ?? null;
       }
     }
   }
@@ -261,9 +270,11 @@ export class ClientWorldView {
         soundManager.playBerryMasterCheer();
         this.triggerBerryMasterDeliverReaction(ev);
       } else if (ev.type === 'rake') soundManager.playRake();
+      else if (ev.type === 'plant') soundManager.playPlant();
       else if (ev.type === 'whistle' && ev.particleKind === undefined) {
         soundManager.playWhistle(Boolean(ev.repelled));
       } else if (ev.type === 'munch') soundManager.playCritterMunch();
+      else if (ev.type === 'evolve') soundManager.playCritterEvolve();
       else if (ev.type === 'weather' && ev.weather) {
         soundManager.playWeatherChange(ev.weather);
         if (ev.weather === 'rainy') {
@@ -634,6 +645,39 @@ export class ClientWorldView {
       }
     }
 
+    // Nearest warehouse seed bag station
+    let bestSeed: (typeof SEED_BAG_STATIONS)[number] | null = null;
+    let bestSeedDist = INTERACT_RANGE_SEED;
+    for (const st of SEED_BAG_STATIONS) {
+      const d = dist(player.x, player.y, st.x, st.y);
+      if (d <= bestSeedDist) {
+        bestSeedDist = d;
+        bestSeed = st;
+      }
+    }
+    if (bestSeed) {
+      const berryShort = BERRY_META[bestSeed.berryType].label.replace(' Berry', '');
+      if (player.heldTool === 'garden_rake') {
+        return {
+          x: bestSeed.x,
+          y: bestSeed.y - 34,
+          label:
+            player.heldSeed === bestSeed.berryType
+              ? `Benih ${berryShort} (Aktif)`
+              : `Ambil Benih ${berryShort}`,
+          accentColor: BERRY_META[bestSeed.berryType].color,
+          kind: 'seed',
+        };
+      }
+      return {
+        x: bestSeed.x,
+        y: bestSeed.y - 34,
+        label: `Benih ${berryShort} (Butuh Rake)`,
+        accentColor: '#9CA3AF',
+        kind: 'seed',
+      };
+    }
+
     // Nearest plot
     let bestPlot: BerryPlotState | null = null;
     let bestPlotDist = this.snapshot.plots.length > 9 ? 66 : INTERACT_RANGE_PLOT;
@@ -645,7 +689,49 @@ export class ClientWorldView {
       }
     }
 
-    if (bestPlot && bestPlot.stage !== 'withered' && heldRack) {
+    if (bestPlot && heldRack) {
+      if (bestPlot.stage === 'withered') {
+        if (player.heldTool === 'garden_rake') {
+          return {
+            x: bestPlot.x,
+            y: bestPlot.y - 54,
+            label: 'Bersihkan Pohon Layu',
+            accentColor: '#52B788',
+            kind: 'plot',
+          };
+        }
+        return {
+          x: bestPlot.x,
+          y: bestPlot.y - 54,
+          label: 'Pohon Layu (Butuh Rake)',
+          accentColor: '#9E7B66',
+          kind: 'plot',
+        };
+      }
+
+      if (bestPlot.stage === 'empty') {
+        if (player.heldTool === 'garden_rake') {
+          if (player.heldSeed) {
+            const berryShort = BERRY_META[player.heldSeed].label.replace(' Berry', '');
+            return {
+              x: bestPlot.x,
+              y: bestPlot.y - 54,
+              label: `Tanam ${berryShort}`,
+              accentColor: BERRY_META[player.heldSeed].color,
+              kind: 'plot',
+            };
+          }
+          return {
+            x: bestPlot.x,
+            y: bestPlot.y - 54,
+            label: 'Ambil Benih di Gudang',
+            accentColor: '#D97706',
+            kind: 'plot',
+          };
+        }
+        return null;
+      }
+
       if (player.heldTool === 'wailmer_pail') {
         const isRainBoostReady =
           this.snapshot.weather === 'rainy' &&
@@ -684,7 +770,11 @@ export class ClientWorldView {
           kind: 'plot',
         };
       }
-      if (player.heldTool === 'harvest_basket' && bestPlot.stage === 'ripe') {
+      if (
+        player.heldTool === 'harvest_basket' &&
+        bestPlot.stage === 'ripe' &&
+        bestPlot.berryType
+      ) {
         if (bestPlot.hasWeeds) {
           return {
             x: bestPlot.x,
