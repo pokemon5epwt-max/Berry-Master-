@@ -991,9 +991,10 @@ function drawWarehouse(
   }
 
   // Draw Tool Racks
+  const dense = racks.length > 6;
   const compact = racks.length > 4;
   for (const rack of racks) {
-    drawToolRack(ctx, rack, compact, t);
+    drawToolRack(ctx, rack, compact, dense, t);
   }
 
   ctx.restore();
@@ -1089,13 +1090,14 @@ function drawToolRack(
   ctx: CanvasRenderingContext2D,
   rack: ToolRackState,
   compact: boolean,
+  dense: boolean,
   t: number
 ): void {
   const cfg = TOOL_CONFIG[rack.toolType];
   const rx = rack.x;
   const ry = rack.y;
   const isOccupied = rack.occupiedByPlayerId !== null;
-  const boxH = compact ? 56 : 68;
+  const boxH = dense ? 50 : compact ? 56 : 68;
   const boxY = Math.round(ry - boxH / 2 + 2);
   const boxX = Math.round(rx - 38);
   const boxW = 136;
@@ -1115,8 +1117,8 @@ function drawToolRack(
 
   // Left pixel tool frame box
   const iconCx = Math.round(rx - 15);
-  const iconCy = Math.round(ry - 1);
-  const slotSize = compact ? 32 : 36;
+  const iconCy = Math.round(ry + (dense ? 1 : -1));
+  const slotSize = dense ? 30 : compact ? 32 : 36;
   drawPixelBox(
     ctx,
     iconCx - slotSize / 2,
@@ -1129,15 +1131,19 @@ function drawToolRack(
     false
   );
 
+  const iconScale = dense ? 0.72 : compact ? 0.8 : 0.92;
+  const titleOffsetY = dense ? 7 : compact ? 8 : 10;
+  const statusOffsetY = dense ? 9 : compact ? 9 : 11;
+
   if (!isOccupied) {
     const bob = Math.round(Math.sin(t * 2.5 + ry));
-    drawToolIcon(ctx, rack.toolType, iconCx, iconCy + bob, compact ? 0.8 : 0.92, rack);
+    drawToolIcon(ctx, rack.toolType, iconCx, iconCy + bob, iconScale, rack);
 
     ctx.fillStyle = '#241913';
-    ctx.font = `700 ${compact ? '10px' : '10.5px'} ${PX_FONT_BODY}`;
+    ctx.font = `700 ${dense ? '9.5px' : compact ? '10px' : '10.5px'} ${PX_FONT_BODY}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(rack.shortName, rx + 8, ry - (compact ? 8 : 10));
+    ctx.fillText(rack.shortName, rx + 8, ry - titleOffsetY);
 
     let statusLabel = 'Tersedia';
     let statusColor = '#2D8A56';
@@ -1149,24 +1155,24 @@ function drawToolRack(
       statusColor = rack.basketBerries.length > 0 ? '#B45309' : '#6E5A4C';
     }
     ctx.fillStyle = statusColor;
-    ctx.font = `700 ${compact ? '9.5px' : '10px'} ${PX_FONT_DISPLAY}`;
-    ctx.fillText(statusLabel, rx + 8, ry + (compact ? 9 : 11));
+    ctx.font = `700 ${dense ? '9px' : compact ? '9.5px' : '10px'} ${PX_FONT_DISPLAY}`;
+    ctx.fillText(statusLabel, rx + 8, ry + statusOffsetY);
   } else {
     ctx.save();
     ctx.globalAlpha = 0.32;
-    drawToolIcon(ctx, rack.toolType, iconCx, iconCy, compact ? 0.78 : 0.88, rack);
+    drawToolIcon(ctx, rack.toolType, iconCx, iconCy, dense ? 0.7 : compact ? 0.78 : 0.88, rack);
     ctx.restore();
 
     ctx.fillStyle = '#6E5640';
-    ctx.font = `700 ${compact ? '9.5px' : '10.5px'} ${PX_FONT_BODY}`;
+    ctx.font = `700 ${dense ? '9.5px' : compact ? '9.5px' : '10.5px'} ${PX_FONT_BODY}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(rack.shortName, rx + 8, ry - (compact ? 8 : 10));
+    ctx.fillText(rack.shortName, rx + 8, ry - titleOffsetY);
 
     ctx.fillStyle = '#9E3B2E';
-    ctx.font = `700 9.5px ${PX_FONT_BODY}`;
+    ctx.font = `700 ${dense ? '9px' : '9.5px'} ${PX_FONT_BODY}`;
     const owner = (rack.occupiedByName ?? '').slice(0, 9);
-    ctx.fillText(`Dipakai ${owner}`, rx + 8, ry + (compact ? 9 : 11));
+    ctx.fillText(`Dipakai ${owner}`, rx + 8, ry + statusOffsetY);
   }
 
   ctx.restore();

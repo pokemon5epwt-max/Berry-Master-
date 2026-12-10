@@ -314,14 +314,16 @@ export interface RackDefinition {
 }
 
 export function getRackDefinitions(playerCount: number): RackDefinition[] {
-  if (playerCount >= 5) {
+  if (playerCount >= 2) {
     return [
-      { rackId: 'wailmer_pail_1', toolType: 'wailmer_pail', x: 120, y: 204 },
-      { rackId: 'wailmer_pail_2', toolType: 'wailmer_pail', x: 120, y: 278 },
-      { rackId: 'harvest_basket_1', toolType: 'harvest_basket', x: 120, y: 352 },
-      { rackId: 'harvest_basket_2', toolType: 'harvest_basket', x: 120, y: 426 },
-      { rackId: 'garden_rake_1', toolType: 'garden_rake', x: 120, y: 500 },
-      { rackId: 'defender_whistle_1', toolType: 'defender_whistle', x: 120, y: 574 },
+      { rackId: 'wailmer_pail_1', toolType: 'wailmer_pail', x: 120, y: 192 },
+      { rackId: 'wailmer_pail_2', toolType: 'wailmer_pail', x: 120, y: 250 },
+      { rackId: 'harvest_basket_1', toolType: 'harvest_basket', x: 120, y: 308 },
+      { rackId: 'harvest_basket_2', toolType: 'harvest_basket', x: 120, y: 366 },
+      { rackId: 'garden_rake_1', toolType: 'garden_rake', x: 120, y: 424 },
+      { rackId: 'garden_rake_2', toolType: 'garden_rake', x: 120, y: 482 },
+      { rackId: 'defender_whistle_1', toolType: 'defender_whistle', x: 120, y: 540 },
+      { rackId: 'defender_whistle_2', toolType: 'defender_whistle', x: 120, y: 598 },
     ];
   }
   return [
