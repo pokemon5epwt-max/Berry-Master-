@@ -173,6 +173,38 @@ function drawPixelBox(
 
 // Offscreen-cached pixel sprite stamp renderer for crisp 16-bit sprites
 const spriteCache = new Map<string, HTMLCanvasElement>();
+const treeVariantCache = new Map<string, HTMLCanvasElement>();
+let meadowBaseCanvas: HTMLCanvasElement | null = null;
+
+function getFilteredTreeCanvas(
+  spriteImg: HTMLImageElement,
+  cacheKey: string,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  dw: number,
+  dh: number,
+  filterCss: string
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  let cached = treeVariantCache.get(cacheKey);
+  if (cached) return cached;
+
+  const off = document.createElement('canvas');
+  off.width = Math.max(1, dw);
+  off.height = Math.max(1, dh);
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  octx.imageSmoothingEnabled = false;
+  octx.filter = filterCss;
+  octx.drawImage(spriteImg, sx, sy, sw, sh, 0, 0, off.width, off.height);
+  octx.filter = 'none';
+  treeVariantCache.set(cacheKey, off);
+  cached = off;
+  return cached;
+}
 
 function drawPixelSprite(
   ctx: CanvasRenderingContext2D,
@@ -522,27 +554,43 @@ export function renderClientWorld(
 }
 
 function drawMeadowGround(ctx: CanvasRenderingContext2D, t: number): void {
-  // Classic Gen-3/Gen-4 lush tile meadow palette
-  ctx.fillStyle = '#68B647';
-  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  // Cached static Gen-3/Gen-4 lush tile meadow checkerboard
+  if (!meadowBaseCanvas && typeof document !== 'undefined') {
+    const off = document.createElement('canvas');
+    off.width = WORLD_WIDTH;
+    off.height = WORLD_HEIGHT;
+    const octx = off.getContext('2d');
+    if (octx) {
+      octx.fillStyle = '#68B647';
+      octx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-  const tile = 32;
-  for (let gx = 0; gx < WORLD_WIDTH; gx += tile) {
-    for (let gy = 0; gy < WORLD_HEIGHT; gy += tile) {
-      const alt = ((gx / tile) + (gy / tile)) % 2 === 0;
-      if (alt) {
-        ctx.fillStyle = '#70BE4E';
-        ctx.fillRect(gx, gy, tile, tile);
+      const tile = 32;
+      for (let gx = 0; gx < WORLD_WIDTH; gx += tile) {
+        for (let gy = 0; gy < WORLD_HEIGHT; gy += tile) {
+          const alt = ((gx / tile) + (gy / tile)) % 2 === 0;
+          if (alt) {
+            octx.fillStyle = '#70BE4E';
+            octx.fillRect(gx, gy, tile, tile);
+          }
+          // Subtle 16-bit grass blades inside tiles
+          if ((gx * 3 + gy * 5) % 11 === 0) {
+            octx.fillStyle = '#539936';
+            octx.fillRect(gx + 8, gy + 12, 4, 2);
+            octx.fillRect(gx + 10, gy + 10, 2, 4);
+            octx.fillStyle = '#85D462';
+            octx.fillRect(gx + 10, gy + 10, 2, 2);
+          }
+        }
       }
-      // Subtle 16-bit grass blades inside tiles
-      if ((gx * 3 + gy * 5) % 11 === 0) {
-        ctx.fillStyle = '#539936';
-        ctx.fillRect(gx + 8, gy + 12, 4, 2);
-        ctx.fillRect(gx + 10, gy + 10, 2, 4);
-        ctx.fillStyle = '#85D462';
-        ctx.fillRect(gx + 10, gy + 10, 2, 2);
-      }
+      meadowBaseCanvas = off;
     }
+  }
+
+  if (meadowBaseCanvas) {
+    ctx.drawImage(meadowBaseCanvas, 0, 0);
+  } else {
+    ctx.fillStyle = '#68B647';
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
   }
 
   // Pixel grass tufts, clovers & wildflowers
@@ -1660,21 +1708,36 @@ function drawPlotPlant(
       const dx = Math.round(-dw / 2);
       const dy = Math.round(rect.anchorY - dh);
 
-      ctx.save();
-      ctx.imageSmoothingEnabled = false;
-      ctx.filter =
+      const witheredFilter =
         'grayscale(0.55) sepia(0.95) hue-rotate(-14deg) saturate(1.1) brightness(0.66)';
-      ctx.drawImage(
+      const cachedWithered = getFilteredTreeCanvas(
         spriteImg,
+        `withered_${plot.berryType}`,
         rect.sx,
         rect.sy,
         rect.sw,
         rect.sh,
-        dx,
-        dy,
         dw,
-        dh
+        dh,
+        witheredFilter
       );
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (cachedWithered) {
+        ctx.drawImage(cachedWithered, dx, dy, dw, dh);
+      } else {
+        ctx.drawImage(
+          spriteImg,
+          rect.sx,
+          rect.sy,
+          rect.sw,
+          rect.sh,
+          dx,
+          dy,
+          dw,
+          dh
+        );
+      }
       ctx.restore();
     } else {
       // Organic gnarled dry shrub stump fallback (never cross-shaped)
@@ -1732,20 +1795,34 @@ function drawPlotPlant(
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    if (isDry) {
-      ctx.filter = 'sepia(0.42) saturate(0.8) brightness(0.95)';
+    const cachedDry = isDry
+      ? getFilteredTreeCanvas(
+          spriteImg,
+          `dry_${plot.berryType}_${rowIdx}`,
+          rect.sx,
+          rect.sy,
+          rect.sw,
+          rect.sh,
+          dw,
+          dh,
+          'sepia(0.42) saturate(0.8) brightness(0.95)'
+        )
+      : null;
+    if (cachedDry) {
+      ctx.drawImage(cachedDry, dx, dy, dw, dh);
+    } else {
+      ctx.drawImage(
+        spriteImg,
+        rect.sx,
+        rect.sy,
+        rect.sw,
+        rect.sh,
+        dx,
+        dy,
+        dw,
+        dh
+      );
     }
-    ctx.drawImage(
-      spriteImg,
-      rect.sx,
-      rect.sy,
-      rect.sw,
-      rect.sh,
-      dx,
-      dy,
-      dw,
-      dh
-    );
     ctx.restore();
 
     if (plot.stage === 'flowering') {

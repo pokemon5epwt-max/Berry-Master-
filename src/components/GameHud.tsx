@@ -53,7 +53,7 @@ function formatTimer(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-export const GameHud: React.FC<GameHudProps> = ({
+export const GameHud: React.FC<GameHudProps> = React.memo(({
   snapshot,
   roomCode,
   localPlayerId,
@@ -616,4 +616,4 @@ export const GameHud: React.FC<GameHudProps> = ({
       </div>
     </div>
   );
-};
+});

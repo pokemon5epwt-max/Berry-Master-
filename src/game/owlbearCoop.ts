@@ -26,9 +26,328 @@ export const OWLBEAR_COOP_CHANNEL = 'berry-master-farm/coop-sync';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HOST_TICK_MS = 50; // 20Hz simulation
-const SNAPSHOT_EVERY_N_TICKS = 2; // 10Hz network broadcast (~100ms), interpolated smoothly at 60fps
+const SNAPSHOT_EVERY_N_TICKS = 2; // 10Hz compact network broadcast (~100ms), interpolated smoothly at 60fps
+const FULL_KEYFRAME_EVERY_N_BROADCASTS = 30; // Full resync keyframe every ~3s
 const GUEST_STALE_MS = 20000;
 const HOST_STALE_MS = 22000;
+
+const PHASE_LIST: RoomPhase[] = [
+  'LOBBY',
+  'PREP',
+  'PLAYING',
+  'PAUSED',
+  'VICTORY',
+  'GAME_OVER',
+];
+const WEATHER_LIST = ['sunny', 'rainy', 'heatwave'] as const;
+const BERRY_LIST = ['oran', 'chesto', 'sitrus'] as const;
+const TOOL_LIST = [
+  'wailmer_pail',
+  'harvest_basket',
+  'garden_rake',
+  'defender_whistle',
+] as const;
+const GROWTH_LIST = [
+  'empty',
+  'seed',
+  'mature',
+  'flowering',
+  'ripe',
+  'withered',
+] as const;
+const CRITTER_KIND_LIST = [
+  'wurmple',
+  'cascoon',
+  'dustox',
+  'zigzagoon',
+  'linoone',
+  'taillow',
+  'swellow',
+] as const;
+const CRITTER_STATE_LIST = ['moving', 'eating', 'stunned', 'fleeing'] as const;
+const GAMEOVER_REASON_LIST = [null, 'timeout', 'withered'] as const;
+
+interface CompactFramePayload {
+  p: [number, number, number, number, number, number, number, number, number, number];
+  pl: Array<
+    [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]
+  >;
+  rk: Array<[number, number, string]>;
+  pt: Array<
+    [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]
+  >;
+  cr: Array<
+    [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]
+  >;
+  tl: Array<[number, number, number, number, number, number]>;
+}
+
+function packCompactFrame(snap: WorldSnapshot): CompactFramePayload {
+  const playerIdxById = new Map<string, number>();
+  snap.players.forEach((p, idx) => playerIdxById.set(p.id, idx));
+
+  const rackIdxById = new Map<string, number>();
+  snap.racks.forEach((r, idx) => rackIdxById.set(r.rackId, idx));
+
+  const p: CompactFramePayload['p'] = [
+    Math.max(0, PHASE_LIST.indexOf(snap.phase)),
+    Math.round(snap.timeRemaining * 10),
+    Math.max(0, WEATHER_LIST.indexOf(snap.weather)),
+    Math.round(snap.weatherTimer * 10),
+    snap.delivered.oran,
+    snap.delivered.chesto,
+    snap.delivered.sitrus,
+    snap.crittersRepelled,
+    snap.wellWater,
+    Math.max(0, GAMEOVER_REASON_LIST.indexOf(snap.gameOverReason)),
+  ];
+
+  const pl: CompactFramePayload['pl'] = snap.players.map((plItem) => [
+    Math.round(plItem.x),
+    Math.round(plItem.y),
+    Math.round(plItem.facingX * 10),
+    Math.round(plItem.facingY * 10),
+    Math.round(plItem.walkPhase * 100),
+    plItem.heldRackId ? rackIdxById.get(plItem.heldRackId) ?? -1 : -1,
+    plItem.heldTool ? TOOL_LIST.indexOf(plItem.heldTool) : -1,
+    plItem.heldSeed ? BERRY_LIST.indexOf(plItem.heldSeed) : -1,
+    plItem.buffedTool ? TOOL_LIST.indexOf(plItem.buffedTool) : -1,
+    Math.round(plItem.whistleAnimTimer * 10),
+    Math.round(plItem.whistleCooldown * 10),
+    Math.round(plItem.squashTimer * 100),
+  ]);
+
+  const rk: CompactFramePayload['rk'] = snap.racks.map((r) => [
+    r.occupiedByPlayerId ? playerIdxById.get(r.occupiedByPlayerId) ?? -1 : -1,
+    r.pailWater,
+    r.basketBerries.map((b) => (b === 'oran' ? 'o' : b === 'chesto' ? 'c' : 's')).join(''),
+  ]);
+
+  const pt: CompactFramePayload['pt'] = snap.plots.map((plot) => [
+    plot.berryType ? BERRY_LIST.indexOf(plot.berryType) : -1,
+    Math.max(0, GROWTH_LIST.indexOf(plot.stage)),
+    Math.round(plot.growthProgress * 100),
+    plot.ripeBerriesRemaining,
+    plot.harvestsRemaining,
+    Math.round(plot.waterLevel * 100),
+    (plot.needsWater ? 1 : 0) | (plot.hasWeeds ? 2 : 0),
+    Math.round(plot.vitality),
+    Math.round(plot.boostCooldown * 10),
+    Math.round(plot.shakeTimer * 100),
+    Math.round(plot.hitFlash * 100),
+    Math.round(plot.popTimer * 100),
+  ]);
+
+  const cr: CompactFramePayload['cr'] = snap.critters.map((c) => [
+    c.id,
+    Math.max(0, CRITTER_KIND_LIST.indexOf(c.kind)),
+    c.evolutionLevel,
+    Math.round(c.x),
+    Math.round(c.y),
+    c.targetPlotId,
+    Math.max(0, CRITTER_STATE_LIST.indexOf(c.state)),
+    c.hp,
+    c.maxHp,
+    Math.round(c.stunTimer * 10),
+    Math.round(c.walkPhase * 100),
+    Math.round(c.hitFlash * 100),
+    Math.round(c.squash * 100),
+    Math.round(c.facingX * 10),
+    c.stolenBerry ? BERRY_LIST.indexOf(c.stolenBerry) : -1,
+  ]);
+
+  const tl: CompactFramePayload['tl'] = snap.telegraphs.map((t) => [
+    t.id,
+    Math.round(t.x),
+    Math.round(t.y),
+    Math.round(t.timer * 10),
+    Math.round(t.maxTimer * 10),
+    Math.max(0, CRITTER_KIND_LIST.indexOf(t.kind)),
+  ]);
+
+  return { p, pl, rk, pt, cr, tl };
+}
+
+function unpackCompactFrame(
+  base: WorldSnapshot,
+  frame: CompactFramePayload
+): WorldSnapshot | null {
+  if (
+    !frame ||
+    !Array.isArray(frame.p) ||
+    !Array.isArray(frame.pl) ||
+    !Array.isArray(frame.rk) ||
+    !Array.isArray(frame.pt) ||
+    frame.pl.length !== base.players.length ||
+    frame.rk.length !== base.racks.length ||
+    frame.pt.length !== base.plots.length
+  ) {
+    return null;
+  }
+
+  const [
+    phaseIdx,
+    time10,
+    weatherIdx,
+    wTimer10,
+    delOran,
+    delChesto,
+    delSitrus,
+    crittersRepelled,
+    wellWater,
+    reasonIdx,
+  ] = frame.p;
+
+  const players = base.players.map((bp, i) => {
+    const d = frame.pl[i];
+    const rackIdx = d[5];
+    const toolIdx = d[6];
+    const seedIdx = d[7];
+    const buffIdx = d[8];
+    return {
+      ...bp,
+      x: d[0],
+      y: d[1],
+      facingX: d[2] / 10,
+      facingY: d[3] / 10,
+      walkPhase: d[4] / 100,
+      heldRackId: rackIdx >= 0 ? base.racks[rackIdx]?.rackId ?? null : null,
+      heldTool: toolIdx >= 0 ? TOOL_LIST[toolIdx] ?? null : null,
+      heldSeed: seedIdx >= 0 ? BERRY_LIST[seedIdx] ?? null : null,
+      buffedTool: buffIdx >= 0 ? TOOL_LIST[buffIdx] ?? null : null,
+      whistleAnimTimer: d[9] / 10,
+      whistleCooldown: d[10] / 10,
+      squashTimer: d[11] / 100,
+    };
+  });
+
+  const racks = base.racks.map((br, i) => {
+    const [ownerIdx, pailWater, basketStr] = frame.rk[i];
+    const owner = ownerIdx >= 0 ? base.players[ownerIdx] ?? null : null;
+    const basketBerries = Array.from(basketStr).map((ch) =>
+      ch === 'o' ? 'oran' : ch === 'c' ? 'chesto' : 'sitrus'
+    );
+    return {
+      ...br,
+      occupiedByPlayerId: owner ? owner.id : null,
+      occupiedByName: owner ? owner.name : null,
+      pailWater,
+      basketBerries,
+    };
+  });
+
+  const plots = base.plots.map((bp, i) => {
+    const d = frame.pt[i];
+    const berryIdx = d[0];
+    const flags = d[6];
+    return {
+      ...bp,
+      berryType: berryIdx >= 0 ? BERRY_LIST[berryIdx] ?? null : null,
+      stage: GROWTH_LIST[d[1]] ?? 'empty',
+      growthProgress: d[2] / 100,
+      ripeBerriesRemaining: d[3],
+      harvestsRemaining: d[4],
+      waterLevel: d[5] / 100,
+      needsWater: (flags & 1) !== 0,
+      hasWeeds: (flags & 2) !== 0,
+      vitality: d[7],
+      boostCooldown: d[8] / 10,
+      shakeTimer: d[9] / 100,
+      hitFlash: d[10] / 100,
+      popTimer: d[11] / 100,
+    };
+  });
+
+  const critters = (frame.cr ?? []).map((c) => ({
+    id: c[0],
+    kind: CRITTER_KIND_LIST[c[1]] ?? 'wurmple',
+    evolutionLevel: (c[2] === 2 || c[2] === 3 ? c[2] : 1) as 1 | 2 | 3,
+    x: c[3],
+    y: c[4],
+    targetPlotId: c[5],
+    state: CRITTER_STATE_LIST[c[6]] ?? 'moving',
+    hp: c[7],
+    maxHp: c[8],
+    stunTimer: c[9] / 10,
+    walkPhase: c[10] / 100,
+    hitFlash: c[11] / 100,
+    squash: c[12] / 100,
+    facingX: c[13] / 10,
+    stolenBerry: c[14] >= 0 ? BERRY_LIST[c[14]] ?? null : null,
+  }));
+
+  const telegraphs = (frame.tl ?? []).map((t) => ({
+    id: t[0],
+    x: t[1],
+    y: t[2],
+    timer: t[3] / 10,
+    maxTimer: t[4] / 10,
+    kind: CRITTER_KIND_LIST[t[5]] ?? 'wurmple',
+  }));
+
+  return {
+    ...base,
+    phase: PHASE_LIST[phaseIdx] ?? base.phase,
+    timeRemaining: time10 / 10,
+    weather: WEATHER_LIST[weatherIdx] ?? base.weather,
+    weatherTimer: wTimer10 / 10,
+    delivered: {
+      oran: delOran,
+      chesto: delChesto,
+      sitrus: delSitrus,
+    },
+    crittersRepelled,
+    wellWater,
+    gameOverReason: GAMEOVER_REASON_LIST[reasonIdx] ?? null,
+    players,
+    racks,
+    plots,
+    critters,
+    telegraphs,
+  };
+}
 
 interface HostRoomRecord {
   code: string;
@@ -84,6 +403,10 @@ export class OwlbearCoopClient {
   private hostTickTimer: number | null = null;
   private hostMaintainTimer: number | null = null;
   private hostTickCount = 0;
+  private hostBroadcastCount = 0;
+  private hostLastTickAt = 0;
+  private hostLastPlayerKey = '';
+  private hostPendingFx: FxEvent[] = [];
   private memberLastSeen = new Map<string, number>();
 
   // Guest state
@@ -92,6 +415,9 @@ export class OwlbearCoopClient {
   private guestPingTimer: number | null = null;
   private lastHostSeenAt = 0;
   private pendingJoin: { code: string; timer: number } | null = null;
+  private guestBaseSnapshot: WorldSnapshot | null = null;
+  private lastResyncReqAt = 0;
+  private lastSentInput = { x: 0, y: 0 };
 
   constructor(callbacks: OwlbearCoopCallbacks) {
     this.callbacks = callbacks;
@@ -377,6 +703,13 @@ export class OwlbearCoopClient {
       return;
     }
     if (this.guestRoomCode) {
+      if (
+        this.lastSentInput.x === moveX &&
+        this.lastSentInput.y === moveY
+      ) {
+        return;
+      }
+      this.lastSentInput = { x: moveX, y: moveY };
       this.sendRemote({
         type: 'coop:input',
         code: this.guestRoomCode,
@@ -514,9 +847,13 @@ export class OwlbearCoopClient {
     );
     this.hostRoom.phase = this.hostEngine.phase;
     this.hostTickCount = 0;
+    this.hostBroadcastCount = 0;
+    this.hostPendingFx = [];
+    this.hostLastTickAt = performance.now();
 
     const roomInfo = this.toHostRoomInfo();
     const initialSnapshot = this.hostEngine.getSnapshot();
+    this.hostLastPlayerKey = initialSnapshot.players.map((p) => p.id).join('|');
 
     this.sendRemote({ type: 'coop:room_update', room: roomInfo });
     this.sendRemote({
@@ -537,8 +874,11 @@ export class OwlbearCoopClient {
         return;
       }
 
+      const now = performance.now();
+      const dt = Math.min(0.08, Math.max(0.01, (now - this.hostLastTickAt) / 1000));
+      this.hostLastTickAt = now;
+
       this.hostTickCount++;
-      const dt = HOST_TICK_MS / 1000;
       const prevPhase = engine.phase;
       const fx = engine.step(dt);
       const snapshot = engine.getSnapshot();
@@ -546,21 +886,52 @@ export class OwlbearCoopClient {
       this.callbacks.onWorldSnapshot(snapshot);
       if (fx.length > 0) {
         this.callbacks.onWorldFx(fx);
-        this.sendRemote({
-          type: 'coop:fx',
-          code: room.code,
-          events: fx,
-        });
+        for (const ev of fx) {
+          this.hostPendingFx.push(ev);
+        }
       }
 
       const phaseChanged = engine.phase !== prevPhase;
       const ended = engine.phase === 'VICTORY' || engine.phase === 'GAME_OVER';
-      if (phaseChanged || ended || this.hostTickCount % SNAPSHOT_EVERY_N_TICKS === 0) {
-        this.sendRemote({
-          type: 'coop:snapshot',
-          code: room.code,
-          snapshot,
-        });
+      const playerKey = snapshot.players.map((p) => p.id).join('|');
+      const structureChanged = playerKey !== this.hostLastPlayerKey;
+
+      if (phaseChanged || ended || structureChanged || this.hostTickCount % SNAPSHOT_EVERY_N_TICKS === 0) {
+        this.hostBroadcastCount++;
+        const sendFull =
+          phaseChanged ||
+          ended ||
+          structureChanged ||
+          snapshot.phase === 'PREP' ||
+          this.hostBroadcastCount % FULL_KEYFRAME_EVERY_N_BROADCASTS === 0;
+
+        if (sendFull) {
+          this.hostLastPlayerKey = playerKey;
+          this.sendRemote({
+            type: 'coop:snapshot',
+            code: room.code,
+            snapshot,
+          });
+          if (this.hostPendingFx.length > 0) {
+            this.sendRemote({
+              type: 'coop:fx',
+              code: room.code,
+              events: this.hostPendingFx,
+            });
+            this.hostPendingFx = [];
+          }
+        } else {
+          const payload: Record<string, unknown> = {
+            type: 'coop:frame',
+            code: room.code,
+            frame: packCompactFrame(snapshot),
+          };
+          if (this.hostPendingFx.length > 0) {
+            payload.fx = this.hostPendingFx;
+            this.hostPendingFx = [];
+          }
+          this.sendRemote(payload);
+        }
       }
 
       if (phaseChanged) {
@@ -641,6 +1012,8 @@ export class OwlbearCoopClient {
       const code = this.guestRoomCode;
       this.guestRoomCode = null;
       this.isGuestSpectator = false;
+      this.guestBaseSnapshot = null;
+      this.lastSentInput = { x: 0, y: 0 };
       this.stopGuestKeepalive();
       if (notifyPeers) {
         this.sendRemote({ type: 'coop:leave', code });
@@ -849,6 +1222,15 @@ export class OwlbearCoopClient {
         return;
       }
 
+      if (type === 'coop:resync_req' && this.hostEngine) {
+        this.sendRemote({
+          type: 'coop:snapshot',
+          code: room.code,
+          snapshot: this.hostEngine.getSnapshot(),
+        });
+        return;
+      }
+
       return;
     }
 
@@ -936,7 +1318,34 @@ export class OwlbearCoopClient {
 
     if (type === 'coop:snapshot' && msg.code === this.guestRoomCode && msg.snapshot) {
       this.lastHostSeenAt = Date.now();
-      this.callbacks.onWorldSnapshot(msg.snapshot as WorldSnapshot);
+      const fullSnap = msg.snapshot as WorldSnapshot;
+      this.guestBaseSnapshot = fullSnap;
+      this.callbacks.onWorldSnapshot(fullSnap);
+      return;
+    }
+
+    if (type === 'coop:frame' && msg.code === this.guestRoomCode && msg.frame) {
+      this.lastHostSeenAt = Date.now();
+      const base = this.guestBaseSnapshot;
+      const unpacked = base
+        ? unpackCompactFrame(base, msg.frame as CompactFramePayload)
+        : null;
+      if (!unpacked) {
+        const nowMs = Date.now();
+        if (nowMs - this.lastResyncReqAt > 1200) {
+          this.lastResyncReqAt = nowMs;
+          this.sendRemote({
+            type: 'coop:resync_req',
+            code: this.guestRoomCode,
+          });
+        }
+        return;
+      }
+      this.guestBaseSnapshot = unpacked;
+      this.callbacks.onWorldSnapshot(unpacked);
+      if (Array.isArray(msg.fx) && msg.fx.length > 0) {
+        this.callbacks.onWorldFx(msg.fx as FxEvent[]);
+      }
       return;
     }
 

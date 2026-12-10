@@ -52,6 +52,16 @@ export class ClientWorldView {
   public snapshot: WorldSnapshot;
   public renderPlayers = new Map<string, PlayerState>();
   public renderCritters = new Map<number, WildPokemonState>();
+  private playerMotion = new Map<
+    string,
+    { lastSnapX: number; lastSnapY: number; vx: number; vy: number; lead: number }
+  >();
+  private critterMotion = new Map<
+    number,
+    { lastSnapX: number; lastSnapY: number; vx: number; vy: number; lead: number }
+  >();
+  private lastSnapshotMs = 0;
+  private snapshotIntervalSec = 0.05;
   public particles: Particle[] = [];
   public butterflies: AmbientButterfly[] = [];
   public weatherParticles: WeatherParticle[] = [];
@@ -180,6 +190,10 @@ export class ClientWorldView {
     this.snapshot = this.createPreviewSnapshot();
     this.renderPlayers.clear();
     this.renderCritters.clear();
+    this.playerMotion.clear();
+    this.critterMotion.clear();
+    this.lastSnapshotMs = 0;
+    this.snapshotIntervalSec = 0.05;
     this.particles = [];
     this.berryMasterSpeech = null;
     this.berryMasterSpeechTimer = 0;
@@ -188,6 +202,15 @@ export class ClientWorldView {
   }
 
   public applyServerSnapshot(next: WorldSnapshot): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rawInterval =
+      this.lastSnapshotMs > 0 ? (nowMs - this.lastSnapshotMs) / 1000 : 0.05;
+    this.lastSnapshotMs = nowMs;
+    if (rawInterval >= 0.008 && rawInterval <= 0.35) {
+      this.snapshotIntervalSec = this.snapshotIntervalSec * 0.65 + rawInterval * 0.35;
+    }
+    const velDt = Math.max(0.016, Math.min(0.28, rawInterval));
+
     const prevPhase = this.snapshot.phase;
     this.snapshot = next;
     if (
@@ -203,13 +226,44 @@ export class ClientWorldView {
     for (const id of this.renderPlayers.keys()) {
       if (!activePlayerIds.has(id)) {
         this.renderPlayers.delete(id);
+        this.playerMotion.delete(id);
       }
     }
     for (const p of next.players) {
       const existing = this.renderPlayers.get(p.id);
       if (!existing) {
         this.renderPlayers.set(p.id, { ...p, skillCheck: { ...p.skillCheck } });
+        this.playerMotion.set(p.id, {
+          lastSnapX: p.x,
+          lastSnapY: p.y,
+          vx: 0,
+          vy: 0,
+          lead: 0,
+        });
       } else {
+        const motion = this.playerMotion.get(p.id);
+        if (motion) {
+          const jump = Math.hypot(p.x - motion.lastSnapX, p.y - motion.lastSnapY);
+          if (jump > 140 || velDt >= 0.28) {
+            motion.vx = 0;
+            motion.vy = 0;
+          } else {
+            const vx = (p.x - motion.lastSnapX) / velDt;
+            const vy = (p.y - motion.lastSnapY) / velDt;
+            const spd = Math.hypot(vx, vy);
+            if (spd > 340) {
+              const s = 340 / spd;
+              motion.vx = vx * s;
+              motion.vy = vy * s;
+            } else {
+              motion.vx = vx;
+              motion.vy = vy;
+            }
+          }
+          motion.lastSnapX = p.x;
+          motion.lastSnapY = p.y;
+          motion.lead = 0;
+        }
         existing.facingX = p.facingX;
         existing.facingY = p.facingY;
         existing.walkPhase = p.walkPhase;
@@ -232,13 +286,35 @@ export class ClientWorldView {
     for (const id of this.renderCritters.keys()) {
       if (!activeCritterIds.has(id)) {
         this.renderCritters.delete(id);
+        this.critterMotion.delete(id);
       }
     }
     for (const c of next.critters) {
       const existing = this.renderCritters.get(c.id);
       if (!existing) {
         this.renderCritters.set(c.id, { ...c });
+        this.critterMotion.set(c.id, {
+          lastSnapX: c.x,
+          lastSnapY: c.y,
+          vx: 0,
+          vy: 0,
+          lead: 0,
+        });
       } else {
+        const motion = this.critterMotion.get(c.id);
+        if (motion) {
+          const jump = Math.hypot(c.x - motion.lastSnapX, c.y - motion.lastSnapY);
+          if (jump > 140 || velDt >= 0.28) {
+            motion.vx = 0;
+            motion.vy = 0;
+          } else {
+            motion.vx = Math.max(-260, Math.min(260, (c.x - motion.lastSnapX) / velDt));
+            motion.vy = Math.max(-260, Math.min(260, (c.y - motion.lastSnapY) / velDt));
+          }
+          motion.lastSnapX = c.x;
+          motion.lastSnapY = c.y;
+          motion.lead = 0;
+        }
         existing.kind = c.kind;
         existing.evolutionLevel = c.evolutionLevel;
         existing.targetPlotId = c.targetPlotId;
@@ -482,17 +558,33 @@ export class ClientWorldView {
       }
     }
 
-    // Interpolate players & critters smoothly toward server snapshot
-    const lerpFactor = Math.min(1, dt * 18);
+    // Interpolate players & critters smoothly toward velocity-predicted server target
+    const isLocalHighFreq = this.snapshotIntervalSec < 0.032;
+    const lerpFactor = isLocalHighFreq
+      ? 1 - Math.exp(-26 * dt)
+      : 1 - Math.exp(-15 * dt);
+    const maxLead = isLocalHighFreq ? 0 : Math.min(0.085, this.snapshotIntervalSec * 0.85);
+
     for (const sp of this.snapshot.players) {
       const rp = this.renderPlayers.get(sp.id);
       if (rp) {
-        if (Math.hypot(sp.x - rp.x, sp.y - rp.y) > 120) {
+        const motion = this.playerMotion.get(sp.id);
+        let tx = sp.x;
+        let ty = sp.y;
+        if (motion && maxLead > 0) {
+          motion.lead = Math.min(maxLead, motion.lead + dt);
+          tx += motion.vx * motion.lead;
+          ty += motion.vy * motion.lead;
+          if (Math.hypot(motion.vx, motion.vy) > 12) {
+            rp.walkPhase += dt * 7.5;
+          }
+        }
+        if (Math.hypot(tx - rp.x, ty - rp.y) > 130) {
           rp.x = sp.x;
           rp.y = sp.y;
         } else {
-          rp.x += (sp.x - rp.x) * lerpFactor;
-          rp.y += (sp.y - rp.y) * lerpFactor;
+          rp.x += (tx - rp.x) * lerpFactor;
+          rp.y += (ty - rp.y) * lerpFactor;
         }
       }
     }
@@ -500,8 +592,24 @@ export class ClientWorldView {
     for (const sc of this.snapshot.critters) {
       const rc = this.renderCritters.get(sc.id);
       if (rc) {
-        rc.x += (sc.x - rc.x) * lerpFactor;
-        rc.y += (sc.y - rc.y) * lerpFactor;
+        const motion = this.critterMotion.get(sc.id);
+        let tx = sc.x;
+        let ty = sc.y;
+        if (motion && maxLead > 0) {
+          motion.lead = Math.min(maxLead, motion.lead + dt);
+          tx += motion.vx * motion.lead;
+          ty += motion.vy * motion.lead;
+          if (Math.hypot(motion.vx, motion.vy) > 10) {
+            rc.walkPhase += dt * 7.5;
+          }
+        }
+        if (Math.hypot(tx - rc.x, ty - rc.y) > 130) {
+          rc.x = sc.x;
+          rc.y = sc.y;
+        } else {
+          rc.x += (tx - rc.x) * lerpFactor;
+          rc.y += (ty - rc.y) * lerpFactor;
+        }
       }
     }
 

@@ -61,6 +61,26 @@ function detectTouchDevice(): boolean {
   );
 }
 
+function buildHudSignature(snap: WorldSnapshot): string {
+  const sec = Math.ceil(snap.timeRemaining);
+  let healthy = 0;
+  for (let i = 0; i < snap.plots.length; i++) {
+    const st = snap.plots[i].stage;
+    if (st !== 'empty' && st !== 'withered') healthy++;
+  }
+  const pSig = snap.players
+    .map((p) => {
+      const cd = p.whistleCooldown > 0 ? Math.ceil(p.whistleCooldown * 10) : 0;
+      const sc = snap.phase === 'PREP' ? `${p.skillCheck.rolled ? 1 : 0}:${p.skillCheck.totalRoll ?? ''}` : '';
+      return `${p.id},${p.heldRackId ?? ''},${p.heldTool ?? ''},${p.heldSeed ?? ''},${p.buffedTool ?? ''},${cd},${sc}`;
+    })
+    .join(';');
+  const rSig = snap.racks
+    .map((r) => `${r.occupiedByPlayerId ?? ''}:${r.pailWater}:${r.basketBerries.length}`)
+    .join(';');
+  return `${snap.phase}|${snap.stage}|${sec}|${snap.weather}|${snap.wellWater}|${healthy}|${snap.delivered.oran},${snap.delivered.chesto},${snap.delivered.sitrus}|${snap.crittersRepelled}|${pSig}|${rSig}`;
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<ClientWorldView | null>(null);
@@ -138,6 +158,26 @@ export default function App() {
   const lastBlenderJoinBerryRef = useRef<BlenderBerryId>('chesto');
   const obrInviteRef = useRef<OwlbearRoomInvite | null>(null);
   obrInviteRef.current = obrInvite;
+  const lastHudSigRef = useRef<string>('');
+  const lastHudPromptRef = useRef<string | null>(null);
+
+  const syncHudSnapshotIfNeeded = useCallback(
+    (snap: WorldSnapshot, force = false) => {
+      const sig = buildHudSignature(snap);
+      const promptLabel = viewRef.current?.localPrompt?.label ?? null;
+      if (
+        !force &&
+        sig === lastHudSigRef.current &&
+        promptLabel === lastHudPromptRef.current
+      ) {
+        return;
+      }
+      lastHudSigRef.current = sig;
+      lastHudPromptRef.current = promptLabel;
+      setHudSnapshot(snap);
+    },
+    []
+  );
 
   const handleChangeName = useCallback((nextName: string) => {
     nameEditedRef.current = true;
@@ -229,7 +269,7 @@ export default function App() {
       onWorldSnapshot: (snap) => {
         if (screenModeRef.current === 'SOLO_GAME') return;
         viewRef.current?.applyServerSnapshot(snap);
-        setHudSnapshot(snap);
+        syncHudSnapshotIfNeeded(snap);
       },
       onWorldFx: (events) => {
         if (screenModeRef.current === 'SOLO_GAME') return;
@@ -642,7 +682,7 @@ export default function App() {
           if (screenModeRef.current === 'SOLO_GAME') return;
           const snap = msg.snapshot as WorldSnapshot;
           viewRef.current?.applyServerSnapshot(snap);
-          setHudSnapshot(snap);
+          syncHudSnapshotIfNeeded(snap);
           return;
         }
 
@@ -1304,26 +1344,34 @@ export default function App() {
         return;
       }
 
-      const isStop = mx === 0 && my === 0;
-      const dx = Math.abs(mx - lastSentMoveRef.current.x);
-      const dy = Math.abs(my - lastSentMoveRef.current.y);
+      const isOwlbearCoop =
+        activeCoopModeRef.current === 'owlbear' || obrCoopRef.current?.isInRoom();
+      const sendMx =
+        isOwlbearCoop && fromTouch ? Math.round(mx * 4) / 4 : mx;
+      const sendMy =
+        isOwlbearCoop && fromTouch ? Math.round(my * 4) / 4 : my;
+
+      const isStop = sendMx === 0 && sendMy === 0;
+      const dx = Math.abs(sendMx - lastSentMoveRef.current.x);
+      const dy = Math.abs(sendMy - lastSentMoveRef.current.y);
       if (dx < 0.04 && dy < 0.04 && !isStop) return;
       if (isStop && lastSentMoveRef.current.x === 0 && lastSentMoveRef.current.y === 0) {
         return;
       }
 
       const now = performance.now();
-      if (fromTouch && !isStop && now - lastTouchNetSendRef.current < 40) {
+      const minTouchMs = isOwlbearCoop ? 85 : 40;
+      if (fromTouch && !isStop && now - lastTouchNetSendRef.current < minTouchMs) {
         return;
       }
 
-      lastSentMoveRef.current = { x: mx, y: my };
+      lastSentMoveRef.current = { x: sendMx, y: sendMy };
       if (fromTouch) lastTouchNetSendRef.current = now;
 
-      if (activeCoopModeRef.current === 'owlbear' || obrCoopRef.current?.isInRoom()) {
-        obrCoopRef.current?.sendInput(mx, my);
+      if (isOwlbearCoop) {
+        obrCoopRef.current?.sendInput(sendMx, sendMy);
       } else {
-        sendSocket({ type: 'player:input', moveX: mx, moveY: my });
+        sendSocket({ type: 'player:input', moveX: sendMx, moveY: sendMy });
       }
     },
     [sendSocket]
@@ -1438,10 +1486,9 @@ export default function App() {
 
     let rafId = 0;
     let lastTime = performance.now();
-    let lastSoloHudSync = 0;
 
     const resizeCanvas = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       canvas.width = Math.floor(vw * dpr);
@@ -1475,15 +1522,20 @@ export default function App() {
           }
         }
 
-        if (engine.phase !== prevPhase || now - lastSoloHudSync >= 100) {
-          lastSoloHudSync = now;
-          setHudSnapshot(snap);
+        view.updateFrame(rawDt, localPlayerIdRef.current);
+        syncHudSnapshotIfNeeded(snap, engine.phase !== prevPhase);
+      } else {
+        view.updateFrame(rawDt, localPlayerIdRef.current);
+        const promptLabel = view.localPrompt?.label ?? null;
+        if (
+          screenModeRef.current === 'IN_GAME' &&
+          promptLabel !== lastHudPromptRef.current
+        ) {
+          syncHudSnapshotIfNeeded(view.snapshot, true);
         }
       }
 
-      view.updateFrame(rawDt, localPlayerIdRef.current);
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const vw = canvas.width / dpr;
       const vh = canvas.height / dpr;
 
