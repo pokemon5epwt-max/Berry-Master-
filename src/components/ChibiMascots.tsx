@@ -199,12 +199,24 @@ export const PixelBerryMini: React.FC<{
   delay?: string;
   className?: string;
 }> = ({ type, size = 24, delay = '0s', className = '' }) => {
+  if (type === 'chesto') {
+    return (
+      <img
+        src="/assets/aistudio/chestoberry_bae42b54.png"
+        alt="Chesto Berry"
+        width={size}
+        height={size}
+        referrerPolicy="no-referrer"
+        className={`berry-wobble inline-block shrink-0 object-contain select-none ${className}`}
+        style={{ animationDelay: delay }}
+      />
+    );
+  }
+
   const palette =
     type === 'oran'
       ? { body: '#4E8DF5', shine: '#A8CCFF', shade: '#2D60BA' }
-      : type === 'pecha'
-        ? { body: '#FF7AA8', shine: '#FFD1E1', shade: '#CF4D7E' }
-        : { body: '#F4C430', shine: '#FFF3A8', shade: '#C99212' };
+      : { body: '#F4C430', shine: '#FFF3A8', shade: '#C99212' };
 
   return (
     <svg

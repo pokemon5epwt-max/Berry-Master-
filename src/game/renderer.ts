@@ -26,6 +26,7 @@ import type {
 
 const BERRY_TREE_SPRITE_SRC =
   '/assets/aistudio/1795972900785-fd78adf7-271b-4140-aed0-bbf545f0d579-01a22852-1b6a-7365-8a72-39c6b7a84092-removebg-preview_75b31553.png';
+const CHESTO_BERRY_SPRITE_SRC = '/assets/aistudio/chestoberry_bae42b54.png';
 const PEST_SPRITE_SRC =
   '/assets/aistudio/ideogram-4-6_a_aku_ingin_pertahanka-removebg-preview_5814628c.png';
 
@@ -47,6 +48,22 @@ function getBerryTreeSprite(): HTMLImageElement | null {
     berryTreeSpriteImg = img;
   }
   return berryTreeSpriteReady ? berryTreeSpriteImg : null;
+}
+
+let chestoBerrySpriteImg: HTMLImageElement | null = null;
+let chestoBerrySpriteReady = false;
+
+function getChestoBerrySprite(): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (!chestoBerrySpriteImg) {
+    const img = new Image();
+    img.onload = () => {
+      chestoBerrySpriteReady = img.naturalWidth > 0;
+    };
+    img.src = CHESTO_BERRY_SPRITE_SRC;
+    chestoBerrySpriteImg = img;
+  }
+  return chestoBerrySpriteReady ? chestoBerrySpriteImg : null;
 }
 
 let pestSpriteImg: HTMLImageElement | null = null;
@@ -93,7 +110,7 @@ interface TreeSpriteRect {
   anchorY: number;
 }
 
-// Left column = Oran, Middle column = Pecha, Right column = Sitrus
+// Left column = Oran, Middle column = Green leafy base for Chesto, Right column = Sitrus
 // Rows: 0 = seed sprout, 1 = young leafy bush, 2 = full leafy tree, 3 = fruiting tree
 const TREE_SPRITE_ATLAS: Record<
   BerryType,
@@ -105,11 +122,12 @@ const TREE_SPRITE_ATLAS: Record<
     { sx: 123, sy: 177, sw: 72, sh: 70, scale: 0.88, anchorY: 17 },
     { sx: 103, sy: 264, sw: 113, sh: 104, scale: 0.74, anchorY: 20 },
   ],
-  pecha: [
+  chesto: [
     { sx: 295, sy: 54, sw: 23, sh: 27, scale: 1.15, anchorY: 11 },
     { sx: 282, sy: 108, sw: 50, sh: 41, scale: 1.0, anchorY: 13 },
     { sx: 267, sy: 169, sw: 86, sh: 80, scale: 0.82, anchorY: 18 },
-    { sx: 256, sy: 264, sw: 111, sh: 103, scale: 0.74, anchorY: 20 },
+    // Ripe Chesto uses the green leafy canopy (row 2) decorated with the new Chesto Berry asset
+    { sx: 267, sy: 169, sw: 86, sh: 80, scale: 0.94, anchorY: 20 },
   ],
   sitrus: [
     { sx: 442, sy: 55, sw: 24, sh: 26, scale: 1.15, anchorY: 11 },
@@ -354,14 +372,14 @@ const HAY_BALE_SPOTS = [
 ];
 
 const BERRY_BUSH_SPOTS: Array<{ x: number; y: number; berry: BerryType }> = [
-  { x: 438, y: 98, berry: 'pecha' },
+  { x: 438, y: 98, berry: 'chesto' },
   { x: 954, y: 112, berry: 'oran' },
   { x: 1034, y: 244, berry: 'sitrus' },
   { x: 1054, y: 392, berry: 'oran' },
-  { x: 1022, y: 540, berry: 'pecha' },
+  { x: 1022, y: 540, berry: 'chesto' },
   { x: 360, y: 704, berry: 'sitrus' },
   { x: 548, y: 706, berry: 'oran' },
-  { x: 774, y: 704, berry: 'pecha' },
+  { x: 774, y: 704, berry: 'chesto' },
 ];
 
 const AMBIENT_POKEMON_SPOTS: Array<{
@@ -413,7 +431,7 @@ export function renderClientWorld(
   // 4. Left-Side Wooden Warehouse Building & Tool Racks
   drawWarehouse(ctx, view, t);
 
-  // 4b. Warehouse Seed Bag Counter (Oran, Pecha, Sitrus)
+  // 4b. Warehouse Seed Bag Counter (Oran, Chesto, Sitrus)
   drawSeedBagStations(ctx, view, localPlayerId, t);
 
   // 5. Pixel Stone Water Well
@@ -707,6 +725,7 @@ function drawHayBalesAndBushes(
     o: '#2E722E',
   };
 
+  const chestoImg = getChestoBerrySprite();
   for (const bush of BERRY_BUSH_SPOTS) {
     drawPixelSprite(ctx, 'berry_bush', BUSH_SPRITE, bushPalette, bush.x, bush.y, 3, false);
 
@@ -718,12 +737,16 @@ function drawHayBalesAndBushes(
       [8, -6],
       [-1, 3],
     ]) {
-      ctx.fillStyle = OUTLINE;
-      ctx.fillRect(bush.x + bx - 3, bush.y + by - 3, 6, 6);
-      ctx.fillStyle = meta.color;
-      ctx.fillRect(bush.x + bx - 2, bush.y + by - 2, 4, 4);
-      ctx.fillStyle = meta.highlight;
-      ctx.fillRect(bush.x + bx - 2, bush.y + by - 2, 2, 2);
+      if (bush.berry === 'chesto' && chestoImg) {
+        ctx.drawImage(chestoImg, bush.x + bx - 5, bush.y + by - 5, 10, 10);
+      } else {
+        ctx.fillStyle = OUTLINE;
+        ctx.fillRect(bush.x + bx - 3, bush.y + by - 3, 6, 6);
+        ctx.fillStyle = meta.color;
+        ctx.fillRect(bush.x + bx - 2, bush.y + by - 2, 4, 4);
+        ctx.fillStyle = meta.highlight;
+        ctx.fillRect(bush.x + bx - 2, bush.y + by - 2, 2, 2);
+      }
     }
   }
 }
@@ -976,13 +999,18 @@ function drawSeedBagStations(
     ctx.fillStyle = '#B87E4B';
     ctx.fillRect(-7, -7, 14, 3);
 
-    // Pixel berry emblem on sack
-    ctx.fillStyle = OUTLINE;
-    ctx.fillRect(-5, -2, 10, 10);
-    ctx.fillStyle = meta.color;
-    ctx.fillRect(-4, -1, 8, 8);
-    ctx.fillStyle = meta.highlight;
-    ctx.fillRect(-3, 0, 3, 3);
+    // Berry emblem on sack
+    const sackChestoImg = st.berryType === 'chesto' ? getChestoBerrySprite() : null;
+    if (sackChestoImg) {
+      ctx.drawImage(sackChestoImg, -7, -4, 14, 14);
+    } else {
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(-5, -2, 10, 10);
+      ctx.fillStyle = meta.color;
+      ctx.fillRect(-4, -1, 8, 8);
+      ctx.fillStyle = meta.highlight;
+      ctx.fillRect(-3, 0, 3, 3);
+    }
 
     // Crisp pixel label tag
     const label = meta.label.replace(' Berry', '');
@@ -1748,15 +1776,43 @@ function drawPlotPlant(
           ctx.fillRect(px - 2, py - 2, 4, 4);
         }
       }
-    } else if (plot.stage === 'ripe' && !plot.hasWeeds) {
-      const twinkle = Math.sin(t * 5 + plot.id) > 0;
-      ctx.fillStyle = twinkle ? '#FFF38C' : '#FDE047';
-      for (const [sx, sy] of [
-        [-24, -34],
-        [24, -26],
-      ]) {
-        ctx.fillRect(sx - 1, sy - 4, 2, 8);
-        ctx.fillRect(sx - 4, sy - 1, 8, 2);
+    } else if (plot.stage === 'ripe') {
+      if (plot.berryType === 'chesto') {
+        const chestoImg = getChestoBerrySprite();
+        const fruitSpots = [
+          [-18, -39],
+          [12, -41],
+          [-24, -23],
+          [0, -28],
+          [20, -24],
+          [-7, -15],
+        ] as const;
+        for (const [fx, fy] of fruitSpots) {
+          const bx = Math.round(fx + sway * 0.45);
+          const by = Math.round(fy);
+          if (chestoImg) {
+            ctx.drawImage(chestoImg, bx - 7, by - 7, 14, 14);
+          } else {
+            ctx.fillStyle = OUTLINE;
+            ctx.fillRect(bx - 5, by - 5, 10, 10);
+            ctx.fillStyle = meta.color;
+            ctx.fillRect(bx - 4, by - 4, 8, 5);
+            ctx.fillStyle = '#F5D6A3';
+            ctx.fillRect(bx - 3, by + 1, 6, 3);
+          }
+        }
+      }
+
+      if (!plot.hasWeeds) {
+        const twinkle = Math.sin(t * 5 + plot.id) > 0;
+        ctx.fillStyle = twinkle ? '#FFF38C' : '#FDE047';
+        for (const [sx, sy] of [
+          [-24, -34],
+          [24, -26],
+        ]) {
+          ctx.fillRect(sx - 1, sy - 4, 2, 8);
+          ctx.fillRect(sx - 4, sy - 1, 8, 2);
+        }
       }
     }
 
@@ -2030,14 +2086,19 @@ function drawBerryFruit(
   ctx.translate(Math.round(x), Math.round(y));
   ctx.scale(scale, scale);
 
-  ctx.fillStyle = OUTLINE;
-  ctx.fillRect(-6, -6, 12, 12);
-  ctx.fillStyle = meta.color;
-  ctx.fillRect(-4, -4, 8, 8);
-  ctx.fillStyle = meta.highlight;
-  ctx.fillRect(-3, -3, 3, 3);
-  ctx.fillStyle = meta.leaf;
-  ctx.fillRect(-3, -8, 6, 3);
+  const chestoImg = type === 'chesto' ? getChestoBerrySprite() : null;
+  if (chestoImg) {
+    ctx.drawImage(chestoImg, -8, -8, 16, 16);
+  } else {
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(-6, -6, 12, 12);
+    ctx.fillStyle = meta.color;
+    ctx.fillRect(-4, -4, 8, 8);
+    ctx.fillStyle = meta.highlight;
+    ctx.fillRect(-3, -3, 3, 3);
+    ctx.fillStyle = meta.leaf;
+    ctx.fillRect(-3, -8, 6, 3);
+  }
 
   ctx.restore();
 }

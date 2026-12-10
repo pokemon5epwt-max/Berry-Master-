@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BerryBlender } from './components/BerryBlender.tsx';
 import { EndModal } from './components/EndModal.tsx';
 import { GameHud } from './components/GameHud.tsx';
 import { LobbyOverlay } from './components/LobbyOverlay.tsx';
@@ -23,6 +24,13 @@ import {
   type OwlbearRoomInvite,
 } from './game/owlbear.ts';
 import { OwlbearCoopClient } from './game/owlbearCoop.ts';
+import type {
+  BlenderBerryId,
+  BlenderBotMode,
+  BlenderSnapshot,
+  BlenderTapEvent,
+} from './game/blenderEngine.ts';
+import { OwlbearBlenderClient } from './game/blenderOwlbear.ts';
 import { renderClientWorld } from './game/renderer.ts';
 import { ServerFarmEngine } from './game/serverEngine.ts';
 import type {
@@ -90,6 +98,12 @@ export default function App() {
   const [selectedStage, setSelectedStage] = useState<StageLevel>(1);
   const [isSpectator, setIsSpectator] = useState<boolean>(false);
   const [spectateOffer, setSpectateOffer] = useState<SpectatorOffer | null>(null);
+  const [showBlender, setShowBlender] = useState<boolean>(false);
+  const [blenderSnapshot, setBlenderSnapshot] =
+    useState<BlenderSnapshot | null>(null);
+  const [blenderPlayerId, setBlenderPlayerId] = useState<string | null>(null);
+  const [blenderEvents, setBlenderEvents] = useState<BlenderTapEvent[]>([]);
+  const [blenderError, setBlenderError] = useState<string | null>(null);
   const [hudSnapshot, setHudSnapshot] = useState<WorldSnapshot>(() =>
     viewRef.current!.snapshot
   );
@@ -108,6 +122,8 @@ export default function App() {
   const obrReadyRef = useRef<boolean>(false);
   const activeCoopModeRef = useRef<'ws' | 'owlbear'>('ws');
   const obrCoopRef = useRef<OwlbearCoopClient | null>(null);
+  const activeBlenderModeRef = useRef<'ws' | 'owlbear'>('ws');
+  const obrBlenderRef = useRef<OwlbearBlenderClient | null>(null);
   const pendingAutoJoinRef = useRef<string | null>(owlbearParams.autoJoinRoomCode);
   const obrBroadcastTimerRef = useRef<number | null>(null);
 
@@ -211,6 +227,30 @@ export default function App() {
     });
     obrCoopRef.current = coop;
 
+    const obrBlender = new OwlbearBlenderClient({
+      onJoined: (joinedId, snapshot) => {
+        activeBlenderModeRef.current = 'owlbear';
+        setBlenderError(null);
+        setBlenderEvents([]);
+        setBlenderPlayerId(joinedId);
+        setBlenderSnapshot(snapshot);
+      },
+      onSnapshot: (snapshot) => {
+        setBlenderSnapshot(snapshot);
+      },
+      onEvents: (events) => {
+        setBlenderEvents(events);
+      },
+      onLeft: () => {
+        setBlenderSnapshot(null);
+        setBlenderEvents([]);
+      },
+      onError: (message) => {
+        setBlenderError(message);
+      },
+    });
+    obrBlenderRef.current = obrBlender;
+
     let fallbackTimer: number | null = null;
 
     const activateOwlbearCoopIfNoWs = () => {
@@ -236,6 +276,7 @@ export default function App() {
         obrRoleRef.current = role;
         obrReadyRef.current = true;
         coop.attach(connectionId, role);
+        obrBlender.attach(connectionId);
 
         if (!nameEditedRef.current && obrName) {
           setPlayerName(obrName);
@@ -267,6 +308,7 @@ export default function App() {
 
     const handleBeforeUnload = () => {
       coop.dispose();
+      obrBlender.detach();
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
@@ -276,6 +318,8 @@ export default function App() {
       cleanupSdk();
       coop.dispose();
       obrCoopRef.current = null;
+      obrBlender.detach();
+      obrBlenderRef.current = null;
       if (obrBroadcastTimerRef.current !== null) {
         clearTimeout(obrBroadcastTimerRef.current);
       }
@@ -460,6 +504,40 @@ export default function App() {
         if (type === 'world:fx' && Array.isArray(msg.events)) {
           if (screenModeRef.current === 'SOLO_GAME') return;
           viewRef.current?.applyFxEvents(msg.events as FxEvent[]);
+          return;
+        }
+
+        if (type === 'blender:joined' && msg.snapshot) {
+          activeBlenderModeRef.current = 'ws';
+          setBlenderError(null);
+          setBlenderEvents([]);
+          setBlenderPlayerId(
+            typeof msg.playerId === 'string'
+              ? msg.playerId
+              : socketPlayerIdRef.current
+          );
+          setBlenderSnapshot(msg.snapshot as BlenderSnapshot);
+          return;
+        }
+
+        if (type === 'blender:snapshot' && msg.snapshot) {
+          setBlenderSnapshot(msg.snapshot as BlenderSnapshot);
+          return;
+        }
+
+        if (type === 'blender:events' && Array.isArray(msg.events)) {
+          setBlenderEvents(msg.events as BlenderTapEvent[]);
+          return;
+        }
+
+        if (type === 'blender:left') {
+          setBlenderSnapshot(null);
+          setBlenderEvents([]);
+          return;
+        }
+
+        if (type === 'blender:error' && typeof msg.message === 'string') {
+          setBlenderError(msg.message);
         }
       };
 
@@ -803,6 +881,138 @@ export default function App() {
       setObrBroadcastSent(false);
     }, 2200);
   }, [room]);
+
+  const handleCreateBlenderRoom = useCallback(
+    (berryId: BlenderBerryId, botMode: BlenderBotMode) => {
+      setBlenderError(null);
+      if (shouldUseOwlbearCoop() && obrBlenderRef.current?.isAttached()) {
+        activeBlenderModeRef.current = 'owlbear';
+        obrBlenderRef.current.createRoom(playerNameRef.current, berryId, botMode);
+        return;
+      }
+      activeBlenderModeRef.current = 'ws';
+      sendSocket({
+        type: 'blender:create',
+        name: playerNameRef.current,
+        berryId,
+        botMode,
+      });
+    },
+    [sendSocket, shouldUseOwlbearCoop]
+  );
+
+  const handleJoinBlenderRoom = useCallback(
+    (code: string, berryId: BlenderBerryId) => {
+      setBlenderError(null);
+      if (shouldUseOwlbearCoop() && obrBlenderRef.current?.isAttached()) {
+        activeBlenderModeRef.current = 'owlbear';
+        obrBlenderRef.current.joinRoom(code, playerNameRef.current, berryId);
+        return;
+      }
+      activeBlenderModeRef.current = 'ws';
+      sendSocket({
+        type: 'blender:join',
+        code,
+        name: playerNameRef.current,
+        berryId,
+      });
+    },
+    [sendSocket, shouldUseOwlbearCoop]
+  );
+
+  const handleLeaveBlenderRoom = useCallback(() => {
+    setBlenderError(null);
+    if (
+      activeBlenderModeRef.current === 'owlbear' ||
+      obrBlenderRef.current?.isInRoom()
+    ) {
+      obrBlenderRef.current?.leaveRoom();
+    } else {
+      sendSocket({ type: 'blender:leave' });
+    }
+    setBlenderSnapshot(null);
+    setBlenderEvents([]);
+  }, [sendSocket]);
+
+  const handleSelectBlenderBerry = useCallback(
+    (berryId: BlenderBerryId) => {
+      if (
+        activeBlenderModeRef.current === 'owlbear' ||
+        obrBlenderRef.current?.isInRoom()
+      ) {
+        obrBlenderRef.current?.selectBerry(berryId);
+        return;
+      }
+      sendSocket({ type: 'blender:select_berry', berryId });
+    },
+    [sendSocket]
+  );
+
+  const handleSetBlenderReady = useCallback(
+    (isReady: boolean) => {
+      if (
+        activeBlenderModeRef.current === 'owlbear' ||
+        obrBlenderRef.current?.isInRoom()
+      ) {
+        obrBlenderRef.current?.setReady(isReady);
+        return;
+      }
+      sendSocket({ type: 'blender:ready', isReady });
+    },
+    [sendSocket]
+  );
+
+  const handleSetBlenderBotMode = useCallback(
+    (botMode: BlenderBotMode) => {
+      if (
+        activeBlenderModeRef.current === 'owlbear' ||
+        obrBlenderRef.current?.isInRoom()
+      ) {
+        obrBlenderRef.current?.setBotMode(botMode);
+        return;
+      }
+      sendSocket({ type: 'blender:bot_mode', botMode });
+    },
+    [sendSocket]
+  );
+
+  const handleStartBlenderRoom = useCallback(() => {
+    setBlenderError(null);
+    if (
+      activeBlenderModeRef.current === 'owlbear' ||
+      obrBlenderRef.current?.isInRoom()
+    ) {
+      obrBlenderRef.current?.startRound();
+      return;
+    }
+    sendSocket({ type: 'blender:start' });
+  }, [sendSocket]);
+
+  const handleTapBlenderRoom = useCallback(
+    (clientAngle: number) => {
+      if (
+        activeBlenderModeRef.current === 'owlbear' ||
+        obrBlenderRef.current?.isInRoom()
+      ) {
+        obrBlenderRef.current?.tap(clientAngle);
+        return;
+      }
+      sendSocket({ type: 'blender:tap', angle: clientAngle });
+    },
+    [sendSocket]
+  );
+
+  const handleReturnBlenderLobby = useCallback(() => {
+    setBlenderError(null);
+    if (
+      activeBlenderModeRef.current === 'owlbear' ||
+      obrBlenderRef.current?.isInRoom()
+    ) {
+      obrBlenderRef.current?.returnToLobby();
+      return;
+    }
+    sendSocket({ type: 'blender:return_lobby' });
+  }, [sendSocket]);
 
   const handleSelectPrepRack = useCallback(
     (rackId: string) => {
@@ -1197,6 +1407,10 @@ export default function App() {
           spectateOffer={spectateOffer}
           onConfirmSpectate={handleConfirmSpectate}
           onCancelSpectate={handleCancelSpectate}
+          onOpenBlender={() => {
+            soundManager.unlock();
+            setShowBlender(true);
+          }}
         />
       )}
 
@@ -1257,6 +1471,30 @@ export default function App() {
           onNextStage={handleNextStage}
           onReturnLobby={handleReturnLobby}
           onLeaveRoom={handleLeaveRoom}
+        />
+      )}
+
+      {!isPlayingView && showBlender && (
+        <BerryBlender
+          playerName={playerName}
+          localTransport={coopTransport}
+          netSnapshot={blenderSnapshot}
+          netPlayerId={blenderPlayerId}
+          netEvents={blenderEvents}
+          netError={blenderError}
+          onCreateBlenderRoom={handleCreateBlenderRoom}
+          onJoinBlenderRoom={handleJoinBlenderRoom}
+          onLeaveBlenderRoom={handleLeaveBlenderRoom}
+          onSelectBlenderBerry={handleSelectBlenderBerry}
+          onSetBlenderReady={handleSetBlenderReady}
+          onSetBlenderBotMode={handleSetBlenderBotMode}
+          onStartBlenderRoom={handleStartBlenderRoom}
+          onTapBlenderRoom={handleTapBlenderRoom}
+          onReturnBlenderLobby={handleReturnBlenderLobby}
+          onClose={() => {
+            setShowBlender(false);
+            setBlenderError(null);
+          }}
         />
       )}
     </main>

@@ -76,7 +76,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const healthyTrees = snapshot.plots.filter(
     (p) => p.stage !== 'empty' && p.stage !== 'withered'
   ).length;
-  const berryTypes: BerryType[] = ['oran', 'pecha', 'sitrus'];
+  const berryTypes: BerryType[] = ['oran', 'chesto', 'sitrus'];
   const weatherMeta = WEATHER_META[snapshot.weather];
 
   const localPlayer = isSpectator

@@ -52,7 +52,7 @@ export const EndModal: React.FC<EndModalProps> = ({
   const healthyTrees = snapshot.plots.filter(
     (p) => p.stage !== 'empty' && p.stage !== 'withered'
   ).length;
-  const berryTypes: BerryType[] = ['oran', 'pecha', 'sitrus'];
+  const berryTypes: BerryType[] = ['oran', 'chesto', 'sitrus'];
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#1B281F]/60 p-4">

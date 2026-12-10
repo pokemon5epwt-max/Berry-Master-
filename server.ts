@@ -9,6 +9,11 @@ import {
   PLAYER_PALETTES,
   getOrderTargets,
 } from './src/game/constants.ts';
+import {
+  type BlenderBotMode,
+  ServerBlenderEngine,
+  isBlenderBerryId,
+} from './src/game/blenderEngine.ts';
 import { ServerFarmEngine } from './src/game/serverEngine.ts';
 import type {
   LobbyMember,
@@ -26,6 +31,7 @@ interface ConnectedClient {
   id: string;
   ws: WebSocket;
   roomCode: string | null;
+  blenderCode: string | null;
   isAlive: boolean;
 }
 
@@ -41,8 +47,17 @@ interface RoomRecord {
   lastTickMs: number;
 }
 
+interface BlenderRoomRecord {
+  code: string;
+  engine: ServerBlenderEngine;
+  memberIds: Set<string>;
+  tickTimer: ReturnType<typeof setInterval> | null;
+  lastTickMs: number;
+}
+
 const clients = new Map<string, ConnectedClient>();
 const rooms = new Map<string, RoomRecord>();
+const blenderRooms = new Map<string, BlenderRoomRecord>();
 
 let nextClientSeq = 1;
 
@@ -59,6 +74,17 @@ function generateRoomCode(): string {
     if (!rooms.has(code)) return code;
   }
   return `B${Date.now().toString(36).slice(-5).toUpperCase()}`;
+}
+
+function generateBlenderCode(): string {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    }
+    if (!blenderRooms.has(code)) return code;
+  }
+  return `M${Date.now().toString(36).slice(-5).toUpperCase()}`;
 }
 
 function sanitizeName(raw: unknown): string {
@@ -223,6 +249,70 @@ function findNextFreeSlot(members: LobbyMember[]): number {
   return 0;
 }
 
+function broadcastToBlenderRoom(room: BlenderRoomRecord, payload: unknown): void {
+  const raw = JSON.stringify(payload);
+  for (const memberId of room.memberIds) {
+    const client = clients.get(memberId);
+    if (client && client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(raw);
+    }
+  }
+}
+
+function stopBlenderLoop(room: BlenderRoomRecord): void {
+  if (room.tickTimer) {
+    clearInterval(room.tickTimer);
+    room.tickTimer = null;
+  }
+}
+
+function startBlenderLoop(room: BlenderRoomRecord): void {
+  stopBlenderLoop(room);
+  room.lastTickMs = Date.now();
+  room.tickTimer = setInterval(() => {
+    const now = Date.now();
+    const dt = Math.min((now - room.lastTickMs) / 1000, 0.05);
+    room.lastTickMs = now;
+
+    const events = room.engine.step(dt);
+    if (events.length > 0) {
+      broadcastToBlenderRoom(room, {
+        type: 'blender:events',
+        events,
+      });
+    }
+    broadcastToBlenderRoom(room, {
+      type: 'blender:snapshot',
+      snapshot: room.engine.getSnapshot(),
+    });
+
+    if (room.engine.phase === 'RESULT' || room.engine.phase === 'LOBBY') {
+      stopBlenderLoop(room);
+    }
+  }, 40);
+}
+
+function removeClientFromBlenderRoom(client: ConnectedClient): void {
+  if (!client.blenderCode) return;
+  const room = blenderRooms.get(client.blenderCode);
+  client.blenderCode = null;
+  if (!room) return;
+
+  room.memberIds.delete(client.id);
+  room.engine.removePlayer(client.id);
+
+  if (room.memberIds.size === 0) {
+    stopBlenderLoop(room);
+    blenderRooms.delete(room.code);
+    return;
+  }
+
+  broadcastToBlenderRoom(room, {
+    type: 'blender:snapshot',
+    snapshot: room.engine.getSnapshot(),
+  });
+}
+
 async function bootstrap() {
   const app = express();
 
@@ -251,6 +341,7 @@ async function bootstrap() {
       id: clientId,
       ws,
       roomCode: null,
+      blenderCode: null,
       isAlive: true,
     };
     clients.set(clientId, client);
@@ -556,11 +647,195 @@ async function bootstrap() {
 
       if (type === 'player:action' && room.phase === 'PLAYING' && room.engine) {
         room.engine.handlePlayerAction(client.id);
+        return;
+      }
+    });
+
+    // Dedicated Berry Blender Multiplayer Room Handlers (handled separately from farm room check above)
+    ws.on('message', (rawBuf) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(rawBuf.toString());
+      } catch {
+        return;
+      }
+
+      const type = msg.type;
+      if (typeof type !== 'string' || !type.startsWith('blender:')) return;
+
+      if (type === 'blender:create') {
+        removeClientFromBlenderRoom(client);
+        const code = generateBlenderCode();
+        const berryId = isBlenderBerryId(msg.berryId) ? msg.berryId : 'cheri';
+        const botMode: BlenderBotMode =
+          msg.botMode === 'same_as_host' ? 'same_as_host' : 'random';
+        const engine = new ServerBlenderEngine(
+          code,
+          'ws',
+          client.id,
+          sanitizeName(msg.name),
+          berryId,
+          botMode
+        );
+        const bRoom: BlenderRoomRecord = {
+          code,
+          engine,
+          memberIds: new Set([client.id]),
+          tickTimer: null,
+          lastTickMs: Date.now(),
+        };
+        blenderRooms.set(code, bRoom);
+        client.blenderCode = code;
+        sendJson(ws, {
+          type: 'blender:joined',
+          playerId: client.id,
+          snapshot: engine.getSnapshot(),
+        });
+        return;
+      }
+
+      if (type === 'blender:join') {
+        const rawCode =
+          typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
+        if (!rawCode) {
+          sendJson(ws, {
+            type: 'blender:error',
+            message: 'Masukkan kode Room Blender terlebih dahulu.',
+          });
+          return;
+        }
+        const bRoom = blenderRooms.get(rawCode);
+        if (!bRoom) {
+          sendJson(ws, {
+            type: 'blender:error',
+            message: `Room Blender "${rawCode}" tidak ditemukan.`,
+          });
+          return;
+        }
+        if (bRoom.engine.phase !== 'LOBBY') {
+          sendJson(ws, {
+            type: 'blender:error',
+            message: 'Blender sedang berjalan. Tunggu sampai ronde selesai.',
+          });
+          return;
+        }
+        if (bRoom.engine.getHumanCount() >= 4) {
+          sendJson(ws, {
+            type: 'blender:error',
+            message: 'Room Blender penuh (maksimal 4 pemain).',
+          });
+          return;
+        }
+
+        removeClientFromBlenderRoom(client);
+        const berryId = isBlenderBerryId(msg.berryId) ? msg.berryId : 'chesto';
+        bRoom.engine.addPlayer(client.id, sanitizeName(msg.name), berryId);
+        bRoom.memberIds.add(client.id);
+        client.blenderCode = bRoom.code;
+
+        const snap = bRoom.engine.getSnapshot();
+        sendJson(ws, {
+          type: 'blender:joined',
+          playerId: client.id,
+          snapshot: snap,
+        });
+        broadcastToBlenderRoom(bRoom, {
+          type: 'blender:snapshot',
+          snapshot: snap,
+        });
+        return;
+      }
+
+      if (type === 'blender:leave') {
+        removeClientFromBlenderRoom(client);
+        sendJson(ws, { type: 'blender:left' });
+        return;
+      }
+
+      if (!client.blenderCode) return;
+      const bRoom = blenderRooms.get(client.blenderCode);
+      if (!bRoom) return;
+
+      if (type === 'blender:select_berry') {
+        if (!isBlenderBerryId(msg.berryId)) return;
+        if (bRoom.engine.setPlayerBerry(client.id, msg.berryId)) {
+          broadcastToBlenderRoom(bRoom, {
+            type: 'blender:snapshot',
+            snapshot: bRoom.engine.getSnapshot(),
+          });
+        }
+        return;
+      }
+
+      if (type === 'blender:ready') {
+        if (bRoom.engine.setPlayerReady(client.id, Boolean(msg.isReady))) {
+          broadcastToBlenderRoom(bRoom, {
+            type: 'blender:snapshot',
+            snapshot: bRoom.engine.getSnapshot(),
+          });
+        }
+        return;
+      }
+
+      if (type === 'blender:bot_mode') {
+        const nextMode: BlenderBotMode =
+          msg.botMode === 'same_as_host' ? 'same_as_host' : 'random';
+        if (bRoom.engine.setBotMode(client.id, nextMode)) {
+          broadcastToBlenderRoom(bRoom, {
+            type: 'blender:snapshot',
+            snapshot: bRoom.engine.getSnapshot(),
+          });
+        }
+        return;
+      }
+
+      if (type === 'blender:start') {
+        const res = bRoom.engine.startRound(client.id);
+        if (!res.ok) {
+          if (res.error) {
+            sendJson(ws, { type: 'blender:error', message: res.error });
+          }
+          return;
+        }
+        broadcastToBlenderRoom(bRoom, {
+          type: 'blender:snapshot',
+          snapshot: bRoom.engine.getSnapshot(),
+        });
+        startBlenderLoop(bRoom);
+        return;
+      }
+
+      if (type === 'blender:tap') {
+        const clientAngle =
+          typeof msg.angle === 'number' ? msg.angle : undefined;
+        const ev = bRoom.engine.handleTap(client.id, clientAngle);
+        if (ev) {
+          broadcastToBlenderRoom(bRoom, {
+            type: 'blender:events',
+            events: [ev],
+          });
+          broadcastToBlenderRoom(bRoom, {
+            type: 'blender:snapshot',
+            snapshot: bRoom.engine.getSnapshot(),
+          });
+        }
+        return;
+      }
+
+      if (type === 'blender:return_lobby') {
+        if (bRoom.engine.returnToLobby(client.id)) {
+          stopBlenderLoop(bRoom);
+          broadcastToBlenderRoom(bRoom, {
+            type: 'blender:snapshot',
+            snapshot: bRoom.engine.getSnapshot(),
+          });
+        }
       }
     });
 
     ws.on('close', () => {
       removeClientFromRoom(client);
+      removeClientFromBlenderRoom(client);
       clients.delete(clientId);
     });
   });
@@ -571,6 +846,7 @@ async function bootstrap() {
       if (!client.isAlive) {
         client.ws.terminate();
         removeClientFromRoom(client);
+        removeClientFromBlenderRoom(client);
         clients.delete(id);
         continue;
       }
@@ -609,6 +885,9 @@ async function bootstrap() {
     clearInterval(heartbeat);
     for (const room of rooms.values()) {
       stopRoomLoop(room);
+    }
+    for (const bRoom of blenderRooms.values()) {
+      stopBlenderLoop(bRoom);
     }
     wss.close();
     httpServer.close(() => {

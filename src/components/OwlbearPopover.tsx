@@ -36,7 +36,7 @@ export const OwlbearPopover: React.FC<OwlbearPopoverProps> = ({
                 <div className="flex flex-col items-center">
                   <div className="flex items-center gap-1">
                     <PixelBerryMini type="oran" size={16} delay="0s" />
-                    <PixelBerryMini type="pecha" size={16} delay="0.4s" />
+                    <PixelBerryMini type="chesto" size={16} delay="0.4s" />
                     <PixelBerryMini type="sitrus" size={16} delay="0.8s" />
                   </div>
                   <h1 className="mt-1 font-pixel text-base font-bold leading-tight text-[#241913]">

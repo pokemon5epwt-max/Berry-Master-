@@ -72,6 +72,7 @@ interface LobbyOverlayProps {
   spectateOffer?: SpectatorOffer | null;
   onConfirmSpectate?: () => void;
   onCancelSpectate?: () => void;
+  onOpenBlender?: () => void;
 }
 
 const RpgCornerStuds: React.FC<{ size?: 'lg' | 'md' | 'sm' }> = ({
@@ -135,6 +136,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   spectateOffer = null,
   onConfirmSpectate,
   onCancelSpectate,
+  onOpenBlender,
 }) => {
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
@@ -333,7 +335,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                       Panen acak <strong className="font-pixel text-[#241913]">1–3 Berry</strong> / pohon · Keranjang maks <strong className="font-pixel text-[#241913]">3</strong>
                     </span>
                   </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {STAGE_ORDER.map((stageNum) => {
                       const cfg = STAGE_CONFIG[stageNum];
                       const active = selectedStage === stageNum;
@@ -358,6 +360,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         </button>
                       );
                     })}
+                    {onOpenBlender && (
+                      <button
+                        type="button"
+                        onClick={onOpenBlender}
+                        className="pixel-btn-sm flex items-center justify-center gap-1.5 bg-[#EC4899] px-3 py-2 font-pixel text-xs sm:text-sm font-bold text-white hover:bg-[#DB2777] whitespace-nowrap"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <span>Berry Blender</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -367,7 +379,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                   <div className="rpg-card-shell relative flex flex-col justify-between bg-[#FCE07E] p-4">
                     <RpgCornerStuds size="md" />
                     <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1">
-                      <PixelBerryMini type="pecha" size={18} delay="0.1s" />
+                      <PixelBerryMini type="chesto" size={18} delay="0.1s" />
                       <PixelBerryMini type="sitrus" size={18} delay="0.5s" />
                       <MiniSparkleStarIcon size={16} color="#FFFDF4" />
                     </div>
@@ -382,7 +394,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         </strong>
                         ! Target:{' '}
                         <span className="font-mono-tabular font-bold">{soloTargets.oran}</span> Oran,{' '}
-                        <span className="font-mono-tabular font-bold">{soloTargets.pecha}</span> Pecha,{' '}
+                        <span className="font-mono-tabular font-bold">{soloTargets.chesto}</span> Chesto,{' '}
                         <span className="font-mono-tabular font-bold">{soloTargets.sitrus}</span> Sitrus (Jeda Esc/P).
                       </p>
                     </div>
@@ -400,7 +412,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                   <div className="rpg-card-shell relative flex flex-col justify-between bg-[#F4A298] p-4">
                     <RpgCornerStuds size="md" />
                     <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1">
-                      <PixelBerryMini type="pecha" size={18} delay="0.6s" />
+                      <PixelBerryMini type="chesto" size={18} delay="0.6s" />
                       <MiniPokeBallIcon size={17} />
                     </div>
                     <div className="pr-12">
@@ -633,7 +645,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                       <BerrySvg type="oran" size={18} /> {room.targets.oran}
                     </span>
                     <span className="flex items-center gap-1 font-mono-tabular">
-                      <BerrySvg type="pecha" size={18} /> {room.targets.pecha}
+                      <BerrySvg type="chesto" size={18} /> {room.targets.chesto}
                     </span>
                     <span className="flex items-center gap-1 font-mono-tabular">
                       <BerrySvg type="sitrus" size={18} /> {room.targets.sitrus}
@@ -656,44 +668,57 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     Tingkat Kesulitan
                   </span>
 
-                  {isHost ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {STAGE_ORDER.map((stageNum) => {
-                        const cfg = STAGE_CONFIG[stageNum];
-                        const active = activeRoomStage === stageNum;
-                        return (
-                          <button
-                            key={stageNum}
-                            type="button"
-                            onClick={() => onSelectStage(stageNum)}
-                            aria-pressed={active}
-                            className={`pixel-btn-sm px-3 py-1 font-pixel text-xs font-bold whitespace-nowrap ${
-                              active
-                                ? 'text-white'
-                                : 'bg-[#FFFDF6] text-[#241913] hover:bg-[#FFF2CC]'
-                            }`}
-                            style={
-                              active
-                                ? { backgroundColor: cfg.accentColor }
-                                : undefined
-                            }
-                          >
-                            {cfg.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <span
-                      className="border-2 border-[#1B1410] px-3 py-1 font-pixel text-xs font-bold text-white whitespace-nowrap"
-                      style={{
-                        backgroundColor:
-                          STAGE_CONFIG[activeRoomStage].accentColor,
-                      }}
-                    >
-                      {STAGE_CONFIG[activeRoomStage].label} (Dipilih Host)
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isHost ? (
+                      <>
+                        {STAGE_ORDER.map((stageNum) => {
+                          const cfg = STAGE_CONFIG[stageNum];
+                          const active = activeRoomStage === stageNum;
+                          return (
+                            <button
+                              key={stageNum}
+                              type="button"
+                              onClick={() => onSelectStage(stageNum)}
+                              aria-pressed={active}
+                              className={`pixel-btn-sm px-3 py-1 font-pixel text-xs font-bold whitespace-nowrap ${
+                                active
+                                  ? 'text-white'
+                                  : 'bg-[#FFFDF6] text-[#241913] hover:bg-[#FFF2CC]'
+                              }`}
+                              style={
+                                active
+                                  ? { backgroundColor: cfg.accentColor }
+                                  : undefined
+                              }
+                            >
+                              {cfg.label}
+                            </button>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <span
+                        className="border-2 border-[#1B1410] px-3 py-1 font-pixel text-xs font-bold text-white whitespace-nowrap"
+                        style={{
+                          backgroundColor:
+                            STAGE_CONFIG[activeRoomStage].accentColor,
+                        }}
+                      >
+                        {STAGE_CONFIG[activeRoomStage].label} (Dipilih Host)
+                      </span>
+                    )}
+
+                    {onOpenBlender && (
+                      <button
+                        type="button"
+                        onClick={onOpenBlender}
+                        className="pixel-btn-sm flex items-center gap-1 bg-[#EC4899] px-3 py-1 font-pixel text-xs font-bold text-white hover:bg-[#DB2777] whitespace-nowrap"
+                      >
+                        <Sparkles className="h-3 w-3 shrink-0" />
+                        <span>Berry Blender</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* 6 Trainer Slots */}

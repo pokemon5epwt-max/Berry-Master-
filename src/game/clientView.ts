@@ -162,7 +162,7 @@ export class ClientWorldView {
       totalDuration: DAY_DURATION_SECONDS,
       weather: 'sunny',
       weatherTimer: 28,
-      delivered: { oran: 0, pecha: 0, sitrus: 0 },
+      delivered: { oran: 0, chesto: 0, sitrus: 0 },
       targets: getOrderTargets(4, 1),
       crittersRepelled: 0,
       wellWater: WELL_INITIAL_WATER,
@@ -396,12 +396,12 @@ export class ClientWorldView {
   private triggerBerryMasterDeliverReaction(ev: FxEvent): void {
     this.berryMasterCheerTimer = 1.4;
     const c = ev.deliveredCounts;
-    const totalBatch = c ? c.oran + c.pecha + c.sitrus : 1;
+    const totalBatch = c ? c.oran + c.chesto + c.sitrus : 1;
 
     const remOran = Math.max(0, this.snapshot.targets.oran - this.snapshot.delivered.oran);
-    const remPecha = Math.max(0, this.snapshot.targets.pecha - this.snapshot.delivered.pecha);
+    const remChesto = Math.max(0, this.snapshot.targets.chesto - this.snapshot.delivered.chesto);
     const remSitrus = Math.max(0, this.snapshot.targets.sitrus - this.snapshot.delivered.sitrus);
-    const totalRem = remOran + remPecha + remSitrus;
+    const totalRem = remOran + remChesto + remSitrus;
 
     if (totalRem > 0 && totalRem <= 3) {
       this.setBerryMasterSpeech(`Tinggal ${totalRem} Berry lagi! Semangat!`, 2.8);
@@ -422,8 +422,8 @@ export class ClientWorldView {
 
     if (c && c.sitrus > 0) {
       this.setBerryMasterSpeech('Sitrus Berry harum sekali! Terima kasih!', 2.4);
-    } else if (c && c.pecha > 0) {
-      this.setBerryMasterSpeech('Manisnya Pecha Berry segar ini!', 2.4);
+    } else if (c && c.chesto > 0) {
+      this.setBerryMasterSpeech('Aroma Chesto Berry segar ini mantap!', 2.4);
     } else {
       this.setBerryMasterSpeech('Oran Berry bagus! Teruskan ya!', 2.4);
     }

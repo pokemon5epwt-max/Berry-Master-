@@ -21,7 +21,7 @@ export type ToolType =
   | 'garden_rake'
   | 'defender_whistle';
 
-export type BerryType = 'oran' | 'pecha' | 'sitrus';
+export type BerryType = 'oran' | 'chesto' | 'sitrus';
 
 export type GrowthStage =
   | 'empty'
@@ -35,7 +35,7 @@ export type GameOverReason = 'timeout' | 'withered' | null;
 
 export interface OrderCounts {
   oran: number;
-  pecha: number;
+  chesto: number;
   sitrus: number;
 }
 

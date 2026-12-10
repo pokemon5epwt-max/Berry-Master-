@@ -85,7 +85,7 @@ export class ServerFarmEngine {
   public totalDuration: number = DAY_DURATION_SECONDS;
   public elapsedPlayTime = 0;
 
-  public delivered: OrderCounts = { oran: 0, pecha: 0, sitrus: 0 };
+  public delivered: OrderCounts = { oran: 0, chesto: 0, sitrus: 0 };
   public targets: OrderCounts;
   public crittersRepelled = 0;
   public wellWater: number = WELL_INITIAL_WATER;
@@ -803,14 +803,14 @@ export class ServerFarmEngine {
         }
         const batch = [...heldRack.basketBerries];
         heldRack.basketBerries = [];
-        const counts: Record<BerryType, number> = { oran: 0, pecha: 0, sitrus: 0 };
+        const counts: Record<BerryType, number> = { oran: 0, chesto: 0, sitrus: 0 };
         for (const b of batch) {
           this.delivered[b] += 1;
           counts[b] += 1;
         }
         const parts: string[] = [];
         if (counts.oran > 0) parts.push(`+${counts.oran} Oran`);
-        if (counts.pecha > 0) parts.push(`+${counts.pecha} Pecha`);
+        if (counts.chesto > 0) parts.push(`+${counts.chesto} Chesto`);
         if (counts.sitrus > 0) parts.push(`+${counts.sitrus} Sitrus`);
 
         this.pendingFx.push({
@@ -828,7 +828,7 @@ export class ServerFarmEngine {
 
         if (
           this.delivered.oran >= this.targets.oran &&
-          this.delivered.pecha >= this.targets.pecha &&
+          this.delivered.chesto >= this.targets.chesto &&
           this.delivered.sitrus >= this.targets.sitrus
         ) {
           this.phase = 'VICTORY';

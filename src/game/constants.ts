@@ -339,16 +339,16 @@ export function getOrderTargets(
   const mult = STAGE_CONFIG[stage]?.targetMultiplier ?? 1;
   const base =
     playerCount <= 1
-      ? { oran: 6, pecha: 4, sitrus: 3 }
+      ? { oran: 6, chesto: 4, sitrus: 3 }
       : playerCount >= 5
-        ? { oran: 18, pecha: 13, sitrus: 8 }
+        ? { oran: 18, chesto: 13, sitrus: 8 }
         : playerCount >= 3
-          ? { oran: 14, pecha: 10, sitrus: 6 }
-          : { oran: 10, pecha: 7, sitrus: 4 };
+          ? { oran: 14, chesto: 10, sitrus: 6 }
+          : { oran: 10, chesto: 7, sitrus: 4 };
 
   return {
     oran: Math.max(1, Math.round(base.oran * mult)),
-    pecha: Math.max(1, Math.round(base.pecha * mult)),
+    chesto: Math.max(1, Math.round(base.chesto * mult)),
     sitrus: Math.max(1, Math.round(base.sitrus * mult)),
   };
 }
@@ -374,7 +374,7 @@ export const SEED_BAG_STATIONS: Array<{
   y: number;
 }> = [
   { berryType: 'oran', x: 274, y: 158 },
-  { berryType: 'pecha', x: 326, y: 158 },
+  { berryType: 'chesto', x: 326, y: 158 },
   { berryType: 'sitrus', x: 378, y: 158 },
 ];
 
@@ -399,29 +399,29 @@ export function getPlotSize(plotCount: number): number {
 
 export const PLOT_BERRY_LAYOUT: BerryType[] = [
   'oran',
-  'pecha',
+  'chesto',
   'oran',
   'sitrus',
   'oran',
-  'pecha',
-  'pecha',
+  'chesto',
+  'chesto',
   'oran',
   'sitrus',
 ];
 
 export const PLOT_BERRY_LAYOUT_4X4: BerryType[] = [
   'oran',
-  'pecha',
+  'chesto',
   'sitrus',
   'oran',
-  'pecha',
+  'chesto',
   'oran',
-  'pecha',
+  'chesto',
   'sitrus',
   'sitrus',
-  'pecha',
+  'chesto',
   'oran',
-  'pecha',
+  'chesto',
   'oran',
   'sitrus',
   'oran',
@@ -445,12 +445,12 @@ export const BERRY_META: Record<
     leaf: '#58B368',
     shadow: '#2F64BD',
   },
-  pecha: {
-    label: 'Pecha Berry',
-    color: '#F48FB1',
-    highlight: '#FFD1E1',
-    leaf: '#66BB6A',
-    shadow: '#C95D84',
+  chesto: {
+    label: 'Chesto Berry',
+    color: '#5358B5',
+    highlight: '#969BF2',
+    leaf: '#56AB64',
+    shadow: '#32367A',
   },
   sitrus: {
     label: 'Sitrus Berry',
