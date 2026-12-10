@@ -611,37 +611,44 @@ export class ClientWorldView {
       };
     }
 
-    // Nearest rack (only interactive in Solo mode; Co-op locks tools per round)
-    if (this.snapshot.players.length <= 1) {
-      let bestRack: ToolRackState | null = null;
-      let bestRackDist = INTERACT_RANGE_RACK;
-      for (const r of this.snapshot.racks) {
-        const d = dist(player.x, player.y, r.x + 28, r.y);
-        if (d <= bestRackDist) {
-          bestRackDist = d;
-          bestRack = r;
-        }
+    // Nearest rack (interactive in both Solo and Co-op)
+    let bestRack: ToolRackState | null = null;
+    let bestRackDist = INTERACT_RANGE_RACK;
+    for (const r of this.snapshot.racks) {
+      const d = dist(player.x, player.y, r.x + 28, r.y);
+      if (d <= bestRackDist) {
+        bestRackDist = d;
+        bestRack = r;
       }
+    }
 
-      if (bestRack) {
-        if (player.heldRackId === null && bestRack.occupiedByPlayerId === null) {
-          return {
-            x: bestRack.x + 26,
-            y: bestRack.y - 34,
-            label: `Ambil ${bestRack.shortName}`,
-            accentColor: TOOL_CONFIG[bestRack.toolType].accentColor,
-            kind: 'rack',
-          };
-        }
-        if (player.heldRackId === bestRack.rackId) {
-          return {
-            x: bestRack.x + 26,
-            y: bestRack.y - 34,
-            label: `Taruh ${bestRack.shortName}`,
-            accentColor: TOOL_CONFIG[bestRack.toolType].accentColor,
-            kind: 'rack',
-          };
-        }
+    if (bestRack) {
+      if (player.heldRackId === null && bestRack.occupiedByPlayerId === null) {
+        return {
+          x: bestRack.x + 26,
+          y: bestRack.y - 34,
+          label: `Ambil ${bestRack.shortName}`,
+          accentColor: TOOL_CONFIG[bestRack.toolType].accentColor,
+          kind: 'rack',
+        };
+      }
+      if (player.heldRackId === bestRack.rackId) {
+        return {
+          x: bestRack.x + 26,
+          y: bestRack.y - 34,
+          label: `Taruh ${bestRack.shortName}`,
+          accentColor: TOOL_CONFIG[bestRack.toolType].accentColor,
+          kind: 'rack',
+        };
+      }
+      if (player.heldRackId !== null && bestRack.occupiedByPlayerId === null) {
+        return {
+          x: bestRack.x + 26,
+          y: bestRack.y - 34,
+          label: `Ganti ${bestRack.shortName}`,
+          accentColor: TOOL_CONFIG[bestRack.toolType].accentColor,
+          kind: 'rack',
+        };
       }
     }
 

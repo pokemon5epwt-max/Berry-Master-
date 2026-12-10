@@ -1,3 +1,4 @@
+import dns from 'dns/promises';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -328,12 +329,116 @@ async function bootstrap() {
     next();
   });
 
+  const port = Number(process.env.PORT) || 3000;
+  const flyAppName = process.env.FLY_APP_NAME?.trim() || '';
+  const flyMachineId = process.env.FLY_MACHINE_ID?.trim() || '';
+
+  const findPeerRoomOwner = async (
+    kind: 'farm' | 'blender',
+    code: string
+  ): Promise<string | null> => {
+    if (!flyAppName || !flyMachineId) return null;
+    try {
+      const txtRecords = await Promise.race([
+        dns.resolveTxt(`vms.${flyAppName}.internal`),
+        new Promise<string[][]>((_, reject) =>
+          setTimeout(() => reject(new Error('dns timeout')), 1200)
+        ),
+      ]);
+      const peerIds = new Set<string>();
+      for (const record of txtRecords) {
+        for (const chunk of record) {
+          for (const part of chunk.split(',')) {
+            const id = part.trim().split(/\s+/)[0];
+            if (id && id !== flyMachineId) {
+              peerIds.add(id);
+            }
+          }
+        }
+      }
+      if (peerIds.size === 0) return null;
+
+      const checks = Array.from(peerIds).map(async (peerId) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1200);
+        try {
+          const resp = await fetch(
+            `http://${peerId}.vm.${flyAppName}.internal:${port}/api/internal/room-owner?kind=${kind}&code=${encodeURIComponent(code)}`,
+            { signal: controller.signal }
+          );
+          if (!resp.ok) return null;
+          const data = (await resp.json()) as {
+            found?: boolean;
+            machineId?: string;
+          };
+          return data.found && data.machineId ? data.machineId : null;
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+
+      const results = await Promise.all(checks);
+      return results.find((id): id is string => Boolean(id)) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size });
+    res.json({
+      ok: true,
+      rooms: rooms.size,
+      machineId: flyMachineId || null,
+    });
+  });
+
+  app.get('/api/internal/room-owner', (req, res) => {
+    const kind = req.query.kind === 'blender' ? 'blender' : 'farm';
+    const code =
+      typeof req.query.code === 'string'
+        ? req.query.code.trim().toUpperCase()
+        : '';
+    if (!code) {
+      res.json({ found: false });
+      return;
+    }
+    const found = kind === 'blender' ? blenderRooms.has(code) : rooms.has(code);
+    res.json({
+      found,
+      machineId: found ? flyMachineId || null : null,
+    });
   });
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+
+    const targetInstance = url.searchParams.get('fly_instance')?.trim();
+    if (
+      flyMachineId &&
+      targetInstance &&
+      targetInstance !== flyMachineId &&
+      /^[a-zA-Z0-9_-]+$/.test(targetInstance)
+    ) {
+      socket.write(
+        `HTTP/1.1 307 Temporary Redirect\r\nFly-Replay: instance=${targetInstance}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`
+      );
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
 
   wss.on('connection', (ws) => {
     const clientId = generateClientId();
@@ -352,7 +457,7 @@ async function bootstrap() {
       client.isAlive = true;
     });
 
-    ws.on('message', (rawBuf) => {
+    ws.on('message', async (rawBuf) => {
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(rawBuf.toString());
@@ -412,6 +517,16 @@ async function bootstrap() {
         }
         const room = rooms.get(rawCode);
         if (!room) {
+          const ownerMachineId = await findPeerRoomOwner('farm', rawCode);
+          if (ownerMachineId) {
+            sendJson(ws, {
+              type: 'room:fly_redirect',
+              machineId: ownerMachineId,
+              code: rawCode,
+              action: 'join',
+            });
+            return;
+          }
           sendJson(ws, {
             type: 'room:error',
             message: `Room "${rawCode}" tidak ditemukan. Periksa kembali kodenya.`,
@@ -477,6 +592,16 @@ async function bootstrap() {
         }
         const room = rooms.get(rawCode);
         if (!room || room.members.length === 0) {
+          const ownerMachineId = await findPeerRoomOwner('farm', rawCode);
+          if (ownerMachineId) {
+            sendJson(ws, {
+              type: 'room:fly_redirect',
+              machineId: ownerMachineId,
+              code: rawCode,
+              action: 'spectate',
+            });
+            return;
+          }
           sendJson(ws, {
             type: 'room:error',
             message: `Room "${rawCode}" tidak ditemukan atau sudah ditutup.`,
@@ -652,7 +777,7 @@ async function bootstrap() {
     });
 
     // Dedicated Berry Blender Multiplayer Room Handlers (handled separately from farm room check above)
-    ws.on('message', (rawBuf) => {
+    ws.on('message', async (rawBuf) => {
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(rawBuf.toString());
@@ -706,6 +831,15 @@ async function bootstrap() {
         }
         const bRoom = blenderRooms.get(rawCode);
         if (!bRoom) {
+          const ownerMachineId = await findPeerRoomOwner('blender', rawCode);
+          if (ownerMachineId) {
+            sendJson(ws, {
+              type: 'blender:fly_redirect',
+              machineId: ownerMachineId,
+              code: rawCode,
+            });
+            return;
+          }
           sendJson(ws, {
             type: 'blender:error',
             message: `Room Blender "${rawCode}" tidak ditemukan.`,
@@ -876,7 +1010,6 @@ async function bootstrap() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Pokopia Berry Farm Co-op server listening on port ${port}`);
   });

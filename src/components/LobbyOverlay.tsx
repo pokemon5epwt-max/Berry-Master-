@@ -480,7 +480,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         type="text"
                         maxLength={8}
                         value={joinCode}
-                        onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                        onChange={(e) =>
+                          setJoinCode(
+                            e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+                          )
+                        }
                         placeholder="KODE: BERRY7"
                         aria-label="Kode Room"
                         className="h-9 w-full bg-transparent px-2.5 font-mono-tabular text-xs font-bold uppercase tracking-widest text-[#241913] placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wide placeholder:text-[#8E7C64] focus:outline-none"

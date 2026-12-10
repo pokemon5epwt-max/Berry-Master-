@@ -15,6 +15,7 @@ import {
 } from './game/constants.ts';
 import {
   broadcastOwlbearRoomInvite,
+  clearOwlbearRoomInvite,
   closeOwlbearGameModal,
   expandOwlbearPopover,
   getInitialOwlbearParams,
@@ -126,17 +127,30 @@ export default function App() {
   const obrBlenderRef = useRef<OwlbearBlenderClient | null>(null);
   const pendingAutoJoinRef = useRef<string | null>(owlbearParams.autoJoinRoomCode);
   const obrBroadcastTimerRef = useRef<number | null>(null);
+  const targetFlyInstanceRef = useRef<string | null>(null);
+  const pendingFlyActionRef = useRef<
+    | { kind: 'farm'; action: 'join' | 'spectate'; code: string }
+    | { kind: 'blender'; code: string; berryId: BlenderBerryId }
+    | null
+  >(null);
+  const wsConnectFnRef = useRef<((flyInstance?: string | null) => void) | null>(null);
+  const wasHostInWsRoomRef = useRef<boolean>(false);
+  const lastBlenderJoinBerryRef = useRef<BlenderBerryId>('chesto');
+  const obrInviteRef = useRef<OwlbearRoomInvite | null>(null);
+  obrInviteRef.current = obrInvite;
 
   const handleChangeName = useCallback((nextName: string) => {
     nameEditedRef.current = true;
     setPlayerName(nextName);
   }, []);
 
-  const sendSocket = useCallback((payload: unknown) => {
+  const sendSocket = useCallback((payload: unknown): boolean => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
+      return true;
     }
+    return false;
   }, []);
 
   // Initialize Owlbear Rodeo SDK & Owlbear Co-op Client if embedded inside Owlbear
@@ -252,9 +266,10 @@ export default function App() {
     obrBlenderRef.current = obrBlender;
 
     let fallbackTimer: number | null = null;
+    let disposedEffect = false;
 
     const activateOwlbearCoopIfNoWs = () => {
-      if (wsConnectedRef.current || !obrReadyRef.current) return;
+      if (disposedEffect || wsConnectedRef.current || !obrReadyRef.current) return;
       activeCoopModeRef.current = 'owlbear';
       setCoopTransport('owlbear');
       const obrId = coop.getPlayerId();
@@ -297,7 +312,39 @@ export default function App() {
           if (staticHost) {
             activateOwlbearCoopIfNoWs();
           } else {
-            fallbackTimer = window.setTimeout(activateOwlbearCoopIfNoWs, 800);
+            // Probe /api/health before falling back to Owlbear broadcast so Fly.io/Node
+            // users with slower TLS handshakes never split across ws & owlbear transports.
+            const checkBackendAndWait = async () => {
+              let hasBackend = Boolean(configuredWs);
+              if (!hasBackend) {
+                const controller = new AbortController();
+                const abortTimer = window.setTimeout(() => controller.abort(), 2500);
+                try {
+                  const res = await fetch('/api/health', {
+                    cache: 'no-store',
+                    signal: controller.signal,
+                  });
+                  const ct = res.headers.get('content-type') || '';
+                  if (res.ok && ct.includes('application/json')) {
+                    const data = (await res.json()) as { ok?: boolean };
+                    hasBackend = Boolean(data?.ok);
+                  }
+                } catch {
+                  hasBackend = false;
+                } finally {
+                  clearTimeout(abortTimer);
+                }
+              }
+
+              if (disposedEffect || wsConnectedRef.current) return;
+              if (!hasBackend) {
+                activateOwlbearCoopIfNoWs();
+              } else {
+                // Backend exists: give WebSocket plenty of time (8s) before falling back
+                fallbackTimer = window.setTimeout(activateOwlbearCoopIfNoWs, 8000);
+              }
+            };
+            void checkBackendAndWait();
           }
         }
       },
@@ -313,6 +360,7 @@ export default function App() {
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      disposedEffect = true;
       window.removeEventListener('beforeunload', handleBeforeUnload);
       if (fallbackTimer !== null) clearTimeout(fallbackTimer);
       cleanupSdk();
@@ -332,21 +380,42 @@ export default function App() {
     let reconnectTimer: number | null = null;
     let failedAttempts = 0;
 
-    const connect = () => {
+    const connect = (flyInstanceOverride?: string | null) => {
       if (closedByUnmount) return;
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+
       const configuredWs = (
         import.meta.env.VITE_WS_URL as string | undefined
       )?.trim();
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = configuredWs
+      const baseUrl = configuredWs
         ? configuredWs
         : `${proto}//${window.location.host}/ws`;
+      const targetInstance =
+        flyInstanceOverride !== undefined
+          ? flyInstanceOverride
+          : targetFlyInstanceRef.current;
+      const url = targetInstance
+        ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}fly_instance=${encodeURIComponent(targetInstance)}`
+        : baseUrl;
       const isStaticHostWithoutWs =
         !configuredWs &&
         (window.location.hostname.endsWith('.vercel.app') ||
           window.location.hostname.endsWith('.netlify.app') ||
           window.location.hostname.endsWith('.pages.dev') ||
           window.location.hostname.endsWith('.web.app'));
+
+      const prevWs = wsRef.current;
+      if (prevWs && prevWs.readyState !== WebSocket.CLOSED) {
+        try {
+          prevWs.close();
+        } catch {
+          // Ignore close error on stale socket
+        }
+      }
 
       let ws: WebSocket;
       try {
@@ -362,6 +431,7 @@ export default function App() {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (wsRef.current !== ws) return;
         wsConnectedRef.current = true;
         failedAttempts = 0;
         setWsOffline(false);
@@ -373,6 +443,7 @@ export default function App() {
       };
 
       ws.onmessage = (event) => {
+        if (wsRef.current !== ws) return;
         let msg: Record<string, unknown>;
         try {
           msg = JSON.parse(String(event.data));
@@ -390,6 +461,29 @@ export default function App() {
             setScreenMode((prev) =>
               prev === 'CONNECTING' ? 'HOME_LOBBY' : prev
             );
+            const flyAction = pendingFlyActionRef.current;
+            if (flyAction) {
+              pendingFlyActionRef.current = null;
+              if (flyAction.kind === 'farm') {
+                ws.send(
+                  JSON.stringify({
+                    type: flyAction.action === 'spectate' ? 'room:spectate' : 'room:join',
+                    name: playerNameRef.current,
+                    code: flyAction.code,
+                  })
+                );
+              } else {
+                ws.send(
+                  JSON.stringify({
+                    type: 'blender:join',
+                    code: flyAction.code,
+                    name: playerNameRef.current,
+                    berryId: flyAction.berryId,
+                  })
+                );
+              }
+              return;
+            }
             const autoCode = pendingAutoJoinRef.current;
             if (autoCode) {
               pendingAutoJoinRef.current = null;
@@ -405,11 +499,44 @@ export default function App() {
           return;
         }
 
+        if (
+          type === 'room:fly_redirect' &&
+          typeof msg.machineId === 'string' &&
+          typeof msg.code === 'string'
+        ) {
+          targetFlyInstanceRef.current = msg.machineId;
+          pendingFlyActionRef.current = {
+            kind: 'farm',
+            action: msg.action === 'spectate' ? 'spectate' : 'join',
+            code: msg.code,
+          };
+          wsConnectedRef.current = false;
+          connect(msg.machineId);
+          return;
+        }
+
+        if (
+          type === 'blender:fly_redirect' &&
+          typeof msg.machineId === 'string' &&
+          typeof msg.code === 'string'
+        ) {
+          targetFlyInstanceRef.current = msg.machineId;
+          pendingFlyActionRef.current = {
+            kind: 'blender',
+            code: msg.code,
+            berryId: lastBlenderJoinBerryRef.current,
+          };
+          wsConnectedRef.current = false;
+          connect(msg.machineId);
+          return;
+        }
+
         if (type === 'room:joined') {
           const joinedId = msg.playerId as string;
           const nextRoom = msg.room as RoomInfo;
           socketPlayerIdRef.current = joinedId;
           localPlayerIdRef.current = joinedId;
+          wasHostInWsRoomRef.current = nextRoom.hostId === joinedId;
           setPlayerId(joinedId);
           setIsSpectator(false);
           setSpectateOffer(null);
@@ -438,6 +565,7 @@ export default function App() {
           const nextRoom = msg.room as RoomInfo;
           socketPlayerIdRef.current = joinedId;
           localPlayerIdRef.current = joinedId;
+          wasHostInWsRoomRef.current = false;
           setPlayerId(joinedId);
           setIsSpectator(true);
           setSpectateOffer(null);
@@ -461,6 +589,8 @@ export default function App() {
 
         if (type === 'room:update') {
           const nextRoom = msg.room as RoomInfo;
+          const isNowHost = nextRoom.hostId === socketPlayerIdRef.current;
+          wasHostInWsRoomRef.current = isNowHost;
           setRoom(nextRoom);
           if (nextRoom.stage) setSelectedStage(nextRoom.stage);
           if (nextRoom.phase === 'LOBBY') {
@@ -468,6 +598,9 @@ export default function App() {
             viewRef.current?.resetToPreview();
             setScreenMode('ROOM_LOBBY');
           } else {
+            if (isNowHost && isOwlbearAvailable()) {
+              void clearOwlbearRoomInvite(obrRoleRef.current);
+            }
             setScreenMode('IN_GAME');
             if (nextRoom.phase === 'PLAYING') {
               soundManager.startBgm();
@@ -479,6 +612,11 @@ export default function App() {
         }
 
         if (type === 'room:left') {
+          if (wasHostInWsRoomRef.current && isOwlbearAvailable()) {
+            void clearOwlbearRoomInvite(obrRoleRef.current);
+          }
+          wasHostInWsRoomRef.current = false;
+          targetFlyInstanceRef.current = null;
           soundManager.stopBgm();
           setIsSpectator(false);
           setSpectateOffer(null);
@@ -490,6 +628,13 @@ export default function App() {
 
         if (type === 'room:error' && typeof msg.message === 'string') {
           setErrorMsg(msg.message);
+          if (
+            msg.message.toLowerCase().includes('tidak ditemukan') &&
+            obrInviteRef.current &&
+            msg.message.toUpperCase().includes(obrInviteRef.current.code)
+          ) {
+            setObrInvite(null);
+          }
           return;
         }
 
@@ -542,9 +687,15 @@ export default function App() {
       };
 
       ws.onclose = () => {
+        if (wsRef.current !== ws) return;
         const wasConnected = wsConnectedRef.current;
         wsConnectedRef.current = false;
         if (closedByUnmount) return;
+        // If targeted Fly instance died/failed, clear sticky target on retry
+        if (!wasConnected && targetFlyInstanceRef.current) {
+          targetFlyInstanceRef.current = null;
+          pendingFlyActionRef.current = null;
+        }
         failedAttempts = wasConnected ? 1 : failedAttempts + 1;
         if ((!wasConnected && failedAttempts >= 2) || (!wasConnected && isStaticHostWithoutWs)) {
           setWsOffline(true);
@@ -555,7 +706,11 @@ export default function App() {
           return;
         }
 
-        if (obrReadyRef.current && obrCoopRef.current?.isAttached()) {
+        if (
+          obrReadyRef.current &&
+          obrCoopRef.current?.isAttached() &&
+          (isStaticHostWithoutWs || failedAttempts >= 2)
+        ) {
           activeCoopModeRef.current = 'owlbear';
           setCoopTransport('owlbear');
           if (screenModeRef.current !== 'SOLO_GAME') {
@@ -573,7 +728,7 @@ export default function App() {
           }
           // Retry WS infrequently in background only if not on static host
           if (!isStaticHostWithoutWs) {
-            reconnectTimer = window.setTimeout(connect, 10000);
+            reconnectTimer = window.setTimeout(() => connect(), 10000);
           }
           return;
         }
@@ -587,21 +742,23 @@ export default function App() {
           setScreenMode('CONNECTING');
         }
         reconnectTimer = window.setTimeout(
-          connect,
+          () => connect(),
           failedAttempts >= 2 ? 6000 : 1500
         );
       };
     };
 
+    wsConnectFnRef.current = connect;
     connect();
 
     return () => {
       closedByUnmount = true;
+      wsConnectFnRef.current = null;
       if (reconnectTimer !== null) clearTimeout(reconnectTimer);
       soundManager.stopBgm();
       wsRef.current?.close();
     };
-  }, []);
+  }, [owlbearParams.surfaceMode]);
 
   const handleToggleMute = useCallback(() => {
     const nextMuted = soundManager.toggleMute();
@@ -725,11 +882,16 @@ export default function App() {
       return;
     }
     activeCoopModeRef.current = 'ws';
-    sendSocket({
-      type: 'room:create',
-      name: playerName,
-      stage: selectedStageRef.current,
-    });
+    targetFlyInstanceRef.current = null;
+    if (
+      !sendSocket({
+        type: 'room:create',
+        name: playerName,
+        stage: selectedStageRef.current,
+      })
+    ) {
+      setErrorMsg('Sedang menyambung ulang ke server, coba 1–2 detik lagi.');
+    }
   }, [playerName, sendSocket, shouldUseOwlbearCoop]);
 
   const handleSelectStage = useCallback(
@@ -754,13 +916,18 @@ export default function App() {
       soundManager.unlock();
       setErrorMsg(null);
       setSpectateOffer(null);
+      const cleanedCode = code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       if (shouldUseOwlbearCoop()) {
         activeCoopModeRef.current = 'owlbear';
-        obrCoopRef.current?.joinRoom(code, playerName);
+        obrCoopRef.current?.joinRoom(cleanedCode, playerName);
         return;
       }
       activeCoopModeRef.current = 'ws';
-      sendSocket({ type: 'room:join', name: playerName, code });
+      if (
+        !sendSocket({ type: 'room:join', name: playerName, code: cleanedCode })
+      ) {
+        setErrorMsg('Sedang menyambung ulang ke server, coba 1–2 detik lagi.');
+      }
     },
     [playerName, sendSocket, shouldUseOwlbearCoop]
   );
@@ -775,11 +942,15 @@ export default function App() {
       return;
     }
     activeCoopModeRef.current = 'ws';
-    sendSocket({
-      type: 'room:spectate',
-      name: playerName,
-      code: spectateOffer.code,
-    });
+    if (
+      !sendSocket({
+        type: 'room:spectate',
+        name: playerName,
+        code: spectateOffer.code,
+      })
+    ) {
+      setErrorMsg('Sedang menyambung ulang ke server, coba 1–2 detik lagi.');
+    }
   }, [playerName, sendSocket, shouldUseOwlbearCoop, spectateOffer]);
 
   const handleCancelSpectate = useCallback(() => {
@@ -891,12 +1062,17 @@ export default function App() {
         return;
       }
       activeBlenderModeRef.current = 'ws';
-      sendSocket({
-        type: 'blender:create',
-        name: playerNameRef.current,
-        berryId,
-        botMode,
-      });
+      targetFlyInstanceRef.current = null;
+      if (
+        !sendSocket({
+          type: 'blender:create',
+          name: playerNameRef.current,
+          berryId,
+          botMode,
+        })
+      ) {
+        setBlenderError('Sedang menyambung ulang ke server, coba 1–2 detik lagi.');
+      }
     },
     [sendSocket, shouldUseOwlbearCoop]
   );
@@ -904,18 +1080,24 @@ export default function App() {
   const handleJoinBlenderRoom = useCallback(
     (code: string, berryId: BlenderBerryId) => {
       setBlenderError(null);
+      lastBlenderJoinBerryRef.current = berryId;
+      const cleanedCode = code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       if (shouldUseOwlbearCoop() && obrBlenderRef.current?.isAttached()) {
         activeBlenderModeRef.current = 'owlbear';
-        obrBlenderRef.current.joinRoom(code, playerNameRef.current, berryId);
+        obrBlenderRef.current.joinRoom(cleanedCode, playerNameRef.current, berryId);
         return;
       }
       activeBlenderModeRef.current = 'ws';
-      sendSocket({
-        type: 'blender:join',
-        code,
-        name: playerNameRef.current,
-        berryId,
-      });
+      if (
+        !sendSocket({
+          type: 'blender:join',
+          code: cleanedCode,
+          name: playerNameRef.current,
+          berryId,
+        })
+      ) {
+        setBlenderError('Sedang menyambung ulang ke server, coba 1–2 detik lagi.');
+      }
     },
     [sendSocket, shouldUseOwlbearCoop]
   );
@@ -1342,9 +1524,14 @@ export default function App() {
   const handleCloseModal = useCallback(() => {
     if (obrCoopRef.current?.isInRoom()) {
       obrCoopRef.current.leaveRoom();
+    } else if (activeCoopModeRef.current === 'ws') {
+      if (wasHostInWsRoomRef.current && isOwlbearAvailable()) {
+        void clearOwlbearRoomInvite(obrRoleRef.current);
+      }
+      sendSocket({ type: 'room:leave' });
     }
     void closeOwlbearGameModal();
-  }, []);
+  }, [sendSocket]);
 
   const localPlayerForControls = isPlayingView
     ? hudSnapshot.players.find((p) => p.id === playerId) ??

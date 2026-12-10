@@ -340,18 +340,19 @@ export class ServerFarmEngine {
     player.actionCooldown = 0.14;
     player.squashTimer = 0.18;
 
-    const isToolLocked = this.players.length > 1;
     const heldRack = player.heldRackId
       ? this.racks.find((r) => r.rackId === player.heldRackId) ?? null
       : null;
 
-    // 1. Defender Whistle near wild Pokémon takes priority (cooldown 1.0s or 0.65s with buff)
+    // 1. Defender Whistle near wild Pokémon takes priority; if near own or free rack with no pests nearby, allow put-down/swap
     if (player.heldTool === 'defender_whistle') {
       const crittersInRange = this.findCrittersInWhistleRange(player);
-      const nearestRack = isToolLocked ? null : this.findNearestRack(player);
-      const nearHomeRack =
-        nearestRack !== null && nearestRack.rackId === player.heldRackId;
-      if (isToolLocked || crittersInRange.length > 0 || !nearHomeRack) {
+      const nearestRack = this.findNearestRack(player);
+      const canUseRack =
+        nearestRack !== null &&
+        (nearestRack.rackId === player.heldRackId ||
+          nearestRack.occupiedByPlayerId === null);
+      if (crittersInRange.length > 0 || !canUseRack) {
         if (player.whistleCooldown > 0) {
           this.pendingFx.push({
             type: 'error',
@@ -368,8 +369,8 @@ export class ServerFarmEngine {
       }
     }
 
-    // 2. Tool Rack Pick-Up / Put-Down (allowed in Solo; locked during 2-6P Co-op rounds)
-    const rack = isToolLocked ? null : this.findNearestRack(player);
+    // 2. Tool Rack Pick-Up / Put-Down / Direct Swap (enabled in both Solo and Co-op)
+    const rack = this.findNearestRack(player);
     if (rack) {
       if (player.heldRackId === null) {
         if (rack.occupiedByPlayerId === null) {
@@ -415,12 +416,34 @@ export class ServerFarmEngine {
         return;
       }
 
+      // Direct swap to another free tool rack
+      if (rack.occupiedByPlayerId === null) {
+        if (heldRack && heldRack.occupiedByPlayerId === player.id) {
+          heldRack.occupiedByPlayerId = null;
+          heldRack.occupiedByName = null;
+        }
+        player.heldSeed = null;
+        rack.occupiedByPlayerId = player.id;
+        rack.occupiedByName = player.name;
+        player.heldRackId = rack.rackId;
+        player.heldTool = rack.toolType;
+        this.pendingFx.push({
+          type: 'pickup',
+          playerId: player.id,
+          x: rack.x + 24,
+          y: rack.y - 22,
+          text: `Ganti: ${rack.shortName}`,
+          color: TOOL_CONFIG[rack.toolType].accentColor,
+        });
+        return;
+      }
+
       this.pendingFx.push({
         type: 'error',
         playerId: player.id,
-        x: player.x,
-        y: player.y - 40,
-        text: 'Taruh alat di rak asalnya dulu',
+        x: rack.x + 24,
+        y: rack.y - 22,
+        text: `Dipakai ${rack.occupiedByName ?? ''}`,
         color: '#C85A53',
       });
       return;

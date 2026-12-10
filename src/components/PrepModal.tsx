@@ -192,7 +192,7 @@ export const PrepModal: React.FC<PrepModalProps> = ({
                     ? 'Menyaksikan tim memilih alat dan melempar 1d20 sebelum ronde dimulai.'
                     : isSolo
                       ? 'Pilih alat awal, atur modifier (-5 s.d. +10), lalu lempar 1d20 melawan DC 14 untuk buff permanen.'
-                      : 'Setiap pemain memilih 1 slot alat unik (terkunci sepanjang ronde), atur modifier, lalu lempar 1d20 melawan DC 14.'}
+                      : 'Setiap pemain memilih 1 slot alat awal, atur modifier, lalu lempar 1d20 melawan DC 14 (alat tetap bisa ditaruh & ditukar di gudang).'}
                 </p>
               </div>
 
@@ -212,7 +212,7 @@ export const PrepModal: React.FC<PrepModalProps> = ({
                   </span>
                   {!isSolo && !isSpectator && (
                     <span className="font-semibold normal-case text-[#5C4430]">
-                      Terkunci 1 ronde penuh
+                      Bisa ditaruh &amp; ditukar saat bermain
                     </span>
                   )}
                 </div>
